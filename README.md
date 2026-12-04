@@ -14,9 +14,10 @@ irm https://raw.githubusercontent.com/ZeldoKavira/QuadrillionCoop/main/install/i
 It finds the game through Steam and installs BepInEx (a mod loader) plus the mod. Start the game from Steam as usual;
 the first start takes about a minute longer (one-time setup). Everyone playing together needs it installed.
 
-**Updates install themselves** while the game runs: the mod checks GitHub every 15 minutes and swaps in a new version
-without a restart (it waits until your co-op session ends). If two players have different versions, the join is
-refused and both games fetch the latest version right away - try again a minute later.
+**Updates install themselves** while the game runs: the mod checks GitHub every minute and swaps in a new version
+without a restart (it waits until your co-op session ends). Press **F9** to check right now - that installs a new
+version immediately, even mid-session (the session picks itself back up). If two players have different versions, the
+join is refused and both games fetch the latest version right away - just join again.
 
 Uninstall: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ZeldoKavira/QuadrillionCoop/main/install/install.ps1))) -Uninstall`
 
@@ -30,7 +31,7 @@ Uninstall: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Zeld
 While you're a guest your own save waits in `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game\qcoop-backup\`
 (plus a timestamped copy in `history\` for every join). If the game closes mid-session it is put back at the next start.
 
-Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8 key) and
+Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 keys) and
 `BepInEx\config\zeldo.quadrillioncarrots.updater.cfg` (auto update on/off, how often).
 
 ## What's shared

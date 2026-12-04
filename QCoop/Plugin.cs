@@ -18,12 +18,13 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.3";
+        public const string VERSION = "0.3.4";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
         internal static ConfigEntry<int> Port;
         internal static ConfigEntry<Key> LobbyKey;
+        internal static ConfigEntry<Key> UpdateKey;
 
         internal static State S;
         private Harmony _harmony;
@@ -34,6 +35,7 @@ namespace QCoop
             PlayerName = Config.Bind("General", "PlayerName", "", "Your name in co-op. Empty = your Steam name.");
             Port = Config.Bind("General", "Port", Protocol.DefaultPort, "TCP port used when hosting (LAN discovery uses the next port, UDP).");
             LobbyKey = Config.Bind("General", "LobbyKey", Key.F8, "Opens the co-op window.");
+            UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
 
             S = new State();
@@ -68,6 +70,13 @@ namespace QCoop
         {
             var kb = Keyboard.current;
             if (kb != null && kb[LobbyKey.Value].wasPressedThisFrame) S.Lobby.Toggle();
+            if (kb != null && kb[UpdateKey.Value].wasPressedThisFrame && !UI.TextBox.AnyFocused)
+            {
+                HotReloader.Hooks.State["qcoop.forceUpdate"] = "1";
+                HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";
+                S.Toast.Asked();
+            }
+            S.Toast.Watch();
             UI.TextBox.Tick();
             S.Tick();
             Dev.DevCommands.Tick(S);
@@ -78,6 +87,7 @@ namespace QCoop
         private static void OnGUI()
         {
             S.Avatars.OnGUI();
+            S.Toast.OnGUI();
             S.Lobby.OnGUI(S);
         }
 
@@ -94,6 +104,7 @@ namespace QCoop
             public readonly Discovery Discovery = new Discovery();
             public readonly Avatars Avatars = new Avatars();
             public readonly Lobby Lobby = new Lobby();
+            public readonly Toast Toast = new Toast();
             public string LastStatus = "";
             public string Resume;       // "host" or "join|ip|port" after a reload
 
