@@ -39,10 +39,11 @@ namespace QCoop.Sync
             _ => "",
         };
 
-        public static void Init()
+        public static void Init(bool resumingJoin)
         {
-            // The game closed during a co-op session last time: our own save is in the backup.
-            if (SaveGuard.Active) SetPhase(Phase.Restoring);
+            // The game closed during a co-op session last time: our own save is in the backup. (Not when the mod was
+            // just reloaded mid-session: then we rejoin, and the backup stays until we really leave.)
+            if (SaveGuard.Active && !resumingJoin) SetPhase(Phase.Restoring);
         }
 
         public static void Attach(Session s)
@@ -70,6 +71,7 @@ namespace QCoop.Sync
             WorldState.Reset();
             RobotSync.Reset();
             LooseCarrots.Reset();
+            BoxSync.Reset();
         }
 
         private static void SetPhase(Phase p)
@@ -109,8 +111,12 @@ namespace QCoop.Sync
                 case GameKind.Replant:
                     if (Syncing) LooseCarrots.ReceiveReplant();
                     break;
+                case GameKind.Boxes:
+                    BoxSync.Receive(r);
+                    break;
                 case GameKind.Ready when !IsClient:
                     Plugin.Log.LogInfo($"Player {from} is in the world");
+                    if (WorldLoaded) BoxSync.SendListTo(_session, from);
                     break;
             }
         }
@@ -136,6 +142,7 @@ namespace QCoop.Sync
                 LooseCarrots.Tick(s);
                 Wallet.Tick(s);
                 WorldState.Tick(s);
+                BoxSync.Tick(s);
                 if (s.Role == Session.Mode.Host) RobotSync.HostTick(s);
                 else RobotSync.ClientTick();
             }

@@ -1,40 +1,55 @@
-# Quadrillion Co-op (QCoop)
+# Quadrillion Co-op
 
-LAN co-op for **Quadrillion Carrots** (Steam 5152560). One player hosts; their world is the shared one. Others on the
-same network join and play in a copy of it.
+LAN co-op for **Quadrillion Carrots** (Steam). One player hosts and their world becomes the shared one; others on the
+same network join and play in it together. Unofficial fan mod - not affiliated with the game's developers.
 
-## What's synced (0.2.0)
+## Install (Windows)
 
-| Thing | How |
-| --- | --- |
-| Players | Everyone sees everyone else as a coloured figure with a name tag (pose sent 20x/s, interpolated). |
-| World on join | The host saves and sends `World.bin`; the joiner's own save is backed up and the host's world is loaded. |
-| Fields | A carrot pulled out of the ground on any machine disappears from the ground everywhere (by persistent id). |
-| Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. |
-| Replant lever | Pulling it replants lost carrots for everyone. |
-| Field totals | Carrots sold per field (progress bars, field completion and its rewards) add up across players. |
-| Coins | One shared wallet owned by the host. Earning or spending anywhere changes it for everyone. |
-| Upgrades & tools | Buying an upgrade level or unlocking a tool gives it to everyone. |
-| World unlocks | Zones, gates, doors, chests, coin piles, sell points, purchasables, teleports and their stones, safes, field keys, shatterable targets, collectables, elevators and hatches, great gates. |
-| Robots | Work on the host only (their harvest and sales sync like a player's); clients see them move where the host's are. Buying a robot buys it for everyone. |
+Close the game, open **PowerShell** and run:
 
-Not synced: creatures (mandragoras, explosive carrots), carrot boxes, energy balls, pullable props, cats, fountains.
+```powershell
+irm https://raw.githubusercontent.com/ZeldoKavira/QuadrillionCoop/main/install/install.ps1 | iex
+```
+
+It finds the game through Steam and installs BepInEx (a mod loader) plus the mod. Start the game from Steam as usual;
+the first start takes about a minute longer (one-time setup). Everyone playing together needs it installed.
+
+**Updates install themselves** while the game runs: the mod checks GitHub every 15 minutes and swaps in a new version
+without a restart (it waits until your co-op session ends). If two players have different versions, the join is
+refused and both games fetch the latest version right away - try again a minute later.
+
+Uninstall: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ZeldoKavira/QuadrillionCoop/main/install/install.ps1))) -Uninstall`
 
 ## Playing
 
-1. Both players: unzip `QCoop-<version>-full.zip` into the game folder
-   (`...\steamapps\common\Quadrillion Carrots`). First launch takes about a minute while BepInEx generates its
-   interop assemblies.
-2. Host: load your world, press **F8**, click **Host**. Allow the game through Windows Firewall when asked
-   (TCP 27615, UDP 27616 for LAN discovery).
-3. Friend: press **F8** (menu or in game), pick the host under "Games on your network" or type the host's IP, **Join**.
-4. Leaving: **F8 > Leave** (or the host stops). The joiner returns to the menu and gets their own save back.
+1. Host: load your world, press **F8**, click **Host**. Allow the game through Windows Firewall when asked.
+2. Others: press **F8** (main menu or in game), pick the host under "Games on your network" (or type the host's IP)
+   and click **Join**. Your game loads the host's world.
+3. Leave with **F8 > Leave** (or when the host stops). You go back to the menu and get your own save back.
 
-Your own save while you're a guest is at `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game\qcoop-backup\`
-(`World.bin`, plus a timestamped copy in `history\` for every join). If the game closes mid-session it is restored
-on the next start.
+While you're a guest your own save waits in `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game\qcoop-backup\`
+(plus a timestamped copy in `history\` for every join). If the game closes mid-session it is put back at the next start.
 
-Config: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, lobby key).
+Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8 key) and
+`BepInEx\config\zeldo.quadrillioncarrots.updater.cfg` (auto update on/off, how often).
+
+## What's shared
+
+| Thing | How |
+| --- | --- |
+| Players | Everyone sees everyone else as a coloured figure with a name tag. |
+| Fields | A carrot pulled out of the ground anywhere disappears from the ground everywhere. |
+| Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. |
+| Replant lever | Pulling it replants lost carrots for everyone. |
+| Field totals | Carrots sold per field (progress, field completion and its rewards) add up across players. |
+| Coins | One shared wallet. Earning or spending anywhere changes it for everyone. |
+| Upgrades & tools | Buying an upgrade level or unlocking a tool gives it to everyone. |
+| World | Zones, gates, doors, chests, coin piles, sell points, purchasables, teleports and their stones, safes, field keys, targets, collectables, elevators and hatches, great gates and energy balls, pullable props, befriended cats, fountain cooldowns. |
+| Creatures | A mandragora or explosive carrot that is caught or destroyed is gone for everyone. |
+| Carrot boxes | Boxes appear, move, fill and get sold for everyone. |
+| Robots | Work in the host's game (their harvest and sales count like a player's); everyone sees them where the host's are. Buying one buys it for everyone. |
+
+Each player keeps their own carried carrots, keys and mandragoras.
 
 ## Why the loader setup is unusual
 
@@ -44,7 +59,7 @@ The game is Unity **6000.6.7 IL2CPP**, metadata **v108**. Stock BepInEx can't lo
 - BepInEx 6 IL2CPP **be.793**.
 - Cpp2IL.Core / LibCpp2IL / WasmDisassembler / StableNameDotNet **2022.1.0-development.1743** (reads metadata v108),
   AsmResolver **6.0.1**, AssetRipper.CIL 1.3.2.
-- **Il2CppInterop built from `tools/il2cppinterop-src`** (branch `qc6000_6`): master + PR #292's Unity 6000.5 commits +
+- **Il2CppInterop built with `patches/il2cppinterop`** (on top of `BASE.txt`): master + PR #292's Unity 6000.5 commits +
   our `Class_6000_6.cs` and a ClassInjector change. Unity 6000.6 dropped `Il2CppClass.implementedInterfaces` and
   merged it into the interface-offset table (16-byte `{iface, offset, flag}` entries), shifting everything after
   `0x90` by 8 bytes. Offsets were read from the game's exported accessors with `tools/exportdis`.
@@ -59,11 +74,18 @@ The game is Unity **6000.6.7 IL2CPP**, metadata **v108**. Stock BepInEx can't lo
 | `tools/il2dump` | Cpp2IL.Core-based dumper (`./decompile.sh` -> `decomp/`); `./sig.sh Type`, `./isil.sh Type MethodRegex` to read it |
 | `tools/exportdis` | Disassembles GameAssembly exports (used to measure Il2CppClass offsets) |
 | `tools/fakepeer`, `tools/fakehost` | Headless test players: a guest that circles you, and a host that sends a world |
-| `deploy.sh` | Build + hot deploy (`--plugins` also rebuilds HotReloader) |
-| `package.sh` | Build `dist/QCoop-<version>-full.zip` from this PC's install |
+| `QCoopUpdater/` | Plugin that installs new releases (`manifest.json` + sha256) into `BepInEx/scripts` for HotReloader |
+| `install/install.ps1` | The one-line installer |
+| `deploy.sh` | Build + hot deploy (`--plugins` also rebuilds HotReloader and QCoopUpdater) |
+| `package.sh` | Build the release assets into `dist/` (full zip from this PC's working install + update files + manifest) |
+| `release.sh` | Tag, push and publish a GitHub release (bump `VERSION` in `QCoop/Plugin.cs` and `QCoop.csproj` first) |
+
+Builds need `refs/` (`./refs.sh` copies BepInEx core + the interop BepInEx generates in your game folder); they can't
+be committed, so releases are built locally. Set `DOTNET` / `GH` if `dotnet` / `gh` aren't on PATH.
 
 Dev commands: write lines into `BepInEx\config\qcoop-cmd.txt` (`continue`, `menu`, `host`, `join <ip>`, `leave`,
-`status`, `coins`, `dig [r]`, `chunkpids [dist]`, `look <yaw> [pitch]`, `lobby`).
+`status`, `coins`, `dig [r]`, `chunkpids [dist]`, `look <yaw> [pitch]`, `lobby`, `world [prefix]`, `applytest`,
+`inject <key> <value>`, `boxes`, `loosetest`, `pid <id>`, `mark x y z`).
 
 World sync (`Sync/WorldState.cs`): every 2 s the world is captured into a key -> value map using the game's own save
 code (`WorldService.CaptureGameplaySave` + each object's `OnBeforeWorldSave`, into a throwaway `WorldSave`) plus live

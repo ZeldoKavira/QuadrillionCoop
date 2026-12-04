@@ -54,6 +54,8 @@ namespace QCoop.UI
             GUI.Box(_rect, "");
             GUI.Box(_rect, "");
             GUI.Label(new Rect(x + 10, y + 6, w - 20, 22), $"Quadrillion Co-op {Plugin.VERSION}   ({Plugin.LobbyKey.Value} to close)");
+            if (HotReloader.Hooks.State.TryGetValue("qcoop.update", out var upd))
+                { GUI.Box(new Rect(x, _rect.y + _rect.height + 4, w, 26), ""); GUI.Label(new Rect(x + 10, _rect.y + _rect.height + 6, w - 20, 22), "Updates: " + upd); }
             y += 32;
 
             GUI.Label(new Rect(x + 10, y, 60, 22), "Name");

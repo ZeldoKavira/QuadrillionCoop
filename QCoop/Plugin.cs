@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.2.0";
+        public const string VERSION = "0.3.0";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -43,7 +43,10 @@ namespace QCoop
             _harmony.PatchAll(typeof(Sync.CarrotSync));
             _harmony.PatchAll(typeof(Sync.HostOnly));
             _harmony.PatchAll(typeof(Sync.LooseCarrots));
-            Sync.Coop.Init();
+            // Hot reloaded mid-session (e.g. an auto update): pick the session back up.
+            HotReloader.Hooks.State.TryRemove("qcoop.resume", out var resume);
+            S.Resume = resume;
+            Sync.Coop.Init(resumingJoin: resume != null && resume.StartsWith("join|"));
             HotReloader.Hooks.Update += OnUpdate;
             HotReloader.Hooks.LateUpdate += OnLateUpdate;
             HotReloader.Hooks.OnGUI += OnGUI;
@@ -92,6 +95,7 @@ namespace QCoop
             public readonly Avatars Avatars = new Avatars();
             public readonly Lobby Lobby = new Lobby();
             public string LastStatus = "";
+            public string Resume;       // "host" or "join|ip|port" after a reload
 
             public void Host()
             {
@@ -126,7 +130,9 @@ namespace QCoop
 
             public void Tick()
             {
+                TickResume();
                 var s = Session;
+                HotReloader.Hooks.State["qcoop.busy"] = s != null && s.Players.Count > 0 ? "1" : "0";
                 if (s == null) { Sync.Coop.Tick(); return; }
                 s.Tick();
                 if (Session == null) return;
@@ -135,8 +141,31 @@ namespace QCoop
                 if (s.Connected) Avatars.Tick(s);
             }
 
+            private void TickResume()
+            {
+                if (Resume == null || Session != null) return;
+                if (Resume == "host")
+                {
+                    if (!Sync.Coop.WorldLoaded) return;
+                    Resume = null;
+                    Log.LogInfo("Resuming: hosting again after a reload");
+                    Host();
+                }
+                else
+                {
+                    var p = Resume.Split('|');
+                    Resume = null;
+                    Log.LogInfo($"Resuming: rejoining {p[1]} after a reload");
+                    Join(p[1], int.Parse(p[2]));
+                }
+            }
+
             public void Dispose()
             {
+                var s = Session;
+                if (s != null)
+                    HotReloader.Hooks.State["qcoop.resume"] = s.Role == Session.Mode.Host ? "host" : $"join|{s.RemoteHost}|{s.Port}";
+                HotReloader.Hooks.State["qcoop.busy"] = "0";
                 Session?.End("Mod reloaded");
                 Sync.Coop.Dispose();
                 Avatars.Clear();

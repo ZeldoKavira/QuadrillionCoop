@@ -12,5 +12,6 @@ namespace QCoop.Sync
         Robots = 7,         // host -> all: int n, n x (string saveId, Vector3 pos, Quaternion rot)
         Loose = 8,          // any: string managerId, int adds, adds x (pid, field, pos, rot, scale), int removes, removes x pid
         Replant = 9,        // any: someone pulled a replant lever
+        Boxes = 10,         // any: byte op + payload, see BoxSync
     }
 }

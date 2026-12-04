@@ -32,6 +32,7 @@ new Thread(() => {
                  else if (kind == 4) { double v = r.ReadDouble(); if (v != lastBal) Console.WriteLine($"balance {v:0.00}"); lastBal = v; }
                  else if (kind == 6) { int n = r.ReadInt32(); for (int i = 0; i < n; i++) Console.WriteLine($"world {id}: {r.ReadString()} = {r.ReadString()}"); }
                  else if (kind == 7) { int n = r.ReadInt32(); if (!sawRobots) { Console.WriteLine($"robots: {n}"); for (int i = 0; i < Math.Min(n, 3); i++) Console.WriteLine($"  robot {r.ReadString()} at {r.ReadSingle():0.0},{r.ReadSingle():0.0},{r.ReadSingle():0.0} {r.ReadSingle()} {r.ReadSingle()} {r.ReadSingle()} {r.ReadSingle()}"); } sawRobots = true; }
+                 else if (kind == 10) { byte op = r.ReadByte(); if (op == 0) { int n = r.ReadInt32(); Console.WriteLine($"box list {n}"); } else if (op != 3) Console.WriteLine($"box op {op} {r.ReadString()}"); }
                  else if (kind == 8) { string mgr = r.ReadString(); int na = r.ReadInt32(); r.ReadBytes(na * 40); int nr = r.ReadInt32(); Console.WriteLine($"loose {mgr}: +{na} -{nr}"); }
                  else Console.WriteLine($"game msg from {id}, {data.Length} bytes, kind {kind}"); break; }
     } } } catch (Exception e) { Console.WriteLine("read ended: " + e.Message); Environment.Exit(0); }
@@ -47,6 +48,11 @@ while ((DateTime.UtcNow - start).TotalSeconds < seconds) {
     foreach (var line in lines) { var ca = line.Split(' ', StringSplitOptions.RemoveEmptyEntries); if (ca.Length == 0) continue;
       if (ca[0] == "coins") { double d = double.Parse(ca[1]); int s2 = ++seq; Send(10, w => { w.Write(myId); w.Write((byte)3); w.Write(s2); w.Write(d); }); Console.WriteLine($"sent coins {d}"); }
       if (ca[0] == "world") { Send(10, w => { w.Write(myId); w.Write((byte)6); w.Write(1); w.Write(ca[1]); w.Write(ca[2]); }); Console.WriteLine($"sent world {ca[1]}={ca[2]}"); }
+      if (ca[0] == "ready") { Send(10, w => { w.Write(myId); w.Write((byte)5); }); Console.WriteLine("sent ready"); }
+      if (ca[0] == "box" && target != null) { var op = byte.Parse(ca[1]); var bid = ca[2]; var t0 = target; float dx = ca.Length > 3 ? float.Parse(ca[3]) : 2f;
+        Send(10, w => { w.Write(myId); w.Write((byte)10); w.Write(op); w.Write(bid);
+          if (op == 1 || op == 3) { w.Write(t0[0] + dx); w.Write(t0[1] + 1f); w.Write(t0[2]); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(1f); }
+          if (op == 1) { w.Write(2); w.Write(0); w.Write(5); } }); Console.WriteLine($"sent box op {op} {bid}"); }
       if (ca[0] == "replant") { Send(10, w => { w.Write(myId); w.Write((byte)9); }); Console.WriteLine("sent replant"); }
       if (ca[0] == "loose") { var nums = ca.Skip(2).ToArray(); int cnt = nums.Length / 5;
         Send(10, w => { w.Write(myId); w.Write((byte)8); w.Write(ca[1]); w.Write(cnt);

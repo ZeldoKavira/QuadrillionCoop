@@ -58,7 +58,12 @@ namespace QCoop.Sync
             Pick("fkey:", Keys(world._fieldKeyPillars));
             Pick("ggate:", Keys(world._greatGates));
             Pick("hatch:", Keys(world._elevatorHatches));
-            foreach (var k in picks) _incoming.Add((k, "1"));
+            IEnumerable<string> Spawns<A, S>(Il2CppSystem.Collections.Generic.Dictionary<string, WorldService.CreatureSpawn<A, S>> d) where A : Component { if (d != null) foreach (var kv in d) yield return kv.Key; }
+            Pick("mandra:", Spawns(world._mandragoraSpawns));
+            Pick("boom:", Spawns(world._explosiveCarrotSpawns));
+            Pick("cat:", Ids<QuadrillionCarrots.AI.CatCompanion>());
+            foreach (var f in Find<Fountain>()) { var fid = "fount:" + WorldSaveId.For(f); if (!cur.ContainsKey(fid)) { _incoming.Add((fid, "60")); picks.Add(fid); break; } }
+            foreach (var k in picks) if (!k.StartsWith("fount:")) _incoming.Add((k, "1"));
             return picks;
         }
 
@@ -85,6 +90,8 @@ namespace QCoop.Sync
             foreach (var t in Find<TeleportPurchasable>()) t.OnBeforeWorldSave(save);
             foreach (var t in Find<TeleportStone>()) t.OnBeforeWorldSave(save);
             foreach (var t in Find<ChainStone>()) t.OnBeforeWorldSave(save);
+            foreach (var c in Find<CatCompanion>()) c.OnBeforeWorldSave(save);
+            foreach (var f in Find<Fountain>()) f.OnBeforeWorldSave(save);
 
             Flags(map, "zone:", save.UnlockedZones);
             foreach (var id in Iter(save.UnlockedGates)) map["gate:" + id] = Contains(save.ReversedGates, id) ? "2" : "1";
@@ -106,6 +113,19 @@ namespace QCoop.Sync
                 foreach (var kv in save.Elevators) map["elev:" + kv.Key] = Elevator(kv.Value);
             if (save.Teleports != null)
                 foreach (var kv in save.Teleports) map["tele:" + kv.Key] = kv.Value.MandragoraCount.ToString(Inv);
+            Flags(map, "cat:", save.BefriendedCats);
+            if (save.Mandragoras != null)
+                foreach (var kv in save.Mandragoras) if (kv.Value != null && kv.Value.Removed) map["mandra:" + kv.Key] = "1";
+            if (save.ExplosiveCarrots != null)
+                foreach (var kv in save.ExplosiveCarrots) if (kv.Value != null && kv.Value.Removed) map["boom:" + kv.Key] = "1";
+            if (save.EnergyBallDeliveries != null)
+                foreach (var kv in save.EnergyBallDeliveries)
+                    if (kv.Value != null && kv.Value.GateId != null) map["eball:" + kv.Key] = kv.Value.GateId + ";" + kv.Value.SocketIndex.ToString(Inv);
+            if (save.PullableProps != null)
+                foreach (var kv in save.PullableProps)
+                    if (kv.Value != null) map["prop:" + kv.Key] = $"{F(kv.Value.Health)};{(kv.Value.Harvested ? 1 : 0)};{F(kv.Value.ReturnRotation)}";
+            if (save.FountainCooldowns != null)
+                foreach (var kv in save.FountainCooldowns) map["fount:" + kv.Key] = ((int)Math.Ceiling(kv.Value)).ToString(Inv);
 
             var tools = world.Tools;
             if (tools != null)
@@ -182,7 +202,12 @@ namespace QCoop.Sync
             {
                 _known.TryGetValue(key, out var old);
                 if (old == value) continue;
-                if (key.StartsWith("sold:"))
+                if (key.StartsWith("fount:"))
+                {
+                    // The cooldown counts down every capture; only a fresh drink (a jump up) is news.
+                    if (old == null || int.Parse(value, Inv) > int.Parse(old, Inv) + 3) changes.Add((key, value));
+                }
+                else if (key.StartsWith("sold:"))
                 {
                     int delta = int.Parse(value, Inv) - (old == null ? 0 : int.Parse(old, Inv));
                     if (delta != 0) changes.Add((key, delta.ToString(Inv)));
@@ -342,6 +367,53 @@ namespace QCoop.Sync
                     foreach (var t in Find<ChainStone>()) if (WorldSaveId.For(t) == id) { t.OnWorldLoaded(save); hit = true; }
                     if (hit) foreach (var t in Find<Teleport>()) t.RestoreAfterStones();
                     return hit;
+                }
+                case "cat":
+                {
+                    var save = Scratch();
+                    save.BefriendedCats.Add(id);
+                    foreach (var c in Find<CatCompanion>()) if (WorldSaveId.For(c) == id) { c.OnWorldLoaded(save); return true; }
+                    return false;
+                }
+                case "mandra":
+                {
+                    if (!world._mandragoraSpawns.TryGetValue(id, out var spawn) || spawn == null) return false;
+                    spawn.State.Removed = true;
+                    var actor = spawn.Actor;
+                    // A live actor's own state wins at save time: hide it and detach it from the spawn.
+                    if (actor != null) { actor.gameObject.SetActive(false); spawn.Actor = null; }
+                    return true;
+                }
+                case "boom":
+                {
+                    if (!world._explosiveCarrotSpawns.TryGetValue(id, out var spawn) || spawn == null) return false;
+                    spawn.State.Removed = true;
+                    var actor = spawn.Actor;
+                    if (actor != null) { actor.gameObject.SetActive(false); spawn.Actor = null; }
+                    return true;
+                }
+                case "eball":
+                {
+                    var p = value.Split(';');
+                    if (!world._energyBalls.TryGetValue(id, out var ball) || !world._greatGates.TryGetValue(p[0], out var gate)) return false;
+                    ball.RestoreDelivery(gate, int.Parse(p[1], Inv));
+                    return true;
+                }
+                case "prop":
+                {
+                    var p = value.Split(';');
+                    var props = world.PullableProps;
+                    if (props == null || !props._props.TryGetValue(id, out var prop) || prop == null) return false;
+                    prop.Restore(new PullablePropSave { Health = float.Parse(p[0], Inv), Harvested = p[1] == "1", ReturnRotation = float.Parse(p[2], Inv) });
+                    return true;
+                }
+                case "fount":
+                {
+                    var save = Scratch();
+                    if (save.FountainCooldowns == null) save.FountainCooldowns = new Il2CppSystem.Collections.Generic.Dictionary<string, float>();
+                    save.FountainCooldowns[id] = float.Parse(value, Inv);
+                    foreach (var f in Find<Fountain>()) if (WorldSaveId.For(f) == id) { f.OnWorldLoaded(save); return true; }
+                    return false;
                 }
                 case "tool":
                 {

@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 GAME="C:/Program Files (x86)/Steam/steamapps/common/Quadrillion Carrots"
-DOTNET=/c/Users/bruta/ClaudeTools/dotnet/dotnet.exe
-export DOTNET_ROOT="$(dirname "$DOTNET")" DOTNET_CLI_TELEMETRY_OPTOUT=1
+DOTNET="${DOTNET:-dotnet}"     # set DOTNET to a dotnet.exe if it is not on PATH
+[[ "$DOTNET" == */* ]] && export DOTNET_ROOT="$(dirname "$DOTNET")"; export DOTNET_CLI_TELEMETRY_OPTOUT=1
 "$DOTNET" build tools/il2dump -c Release -nologo -v q
 "$DOTNET" build tools/decomp -c Release -nologo -v q
 rm -rf decomp

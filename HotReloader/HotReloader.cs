@@ -60,6 +60,10 @@ namespace HotReloader
         public static Action LateUpdate;
         public static Action OnGUI;
 
+        // Values that outlive a script reload, and let other plugins (e.g. an updater) talk to scripts.
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> State =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+
         private static readonly Dictionary<Delegate, DateTime> _lastError = new Dictionary<Delegate, DateTime>();
 
         internal static void Raise(Action hook, string name)

@@ -16,6 +16,8 @@ namespace QCoop.Net
         public enum Mode { Host, Client }
 
         public readonly Mode Role;
+        public string RemoteHost { get; private set; }     // client: where we connected
+        public int Port => _port;
         public byte LocalId { get; private set; }
         public string LocalName { get; }
         public bool Connected => Role == Mode.Host || (_server != null && !_server.Closed && _server.Welcomed);
@@ -59,7 +61,7 @@ namespace QCoop.Net
 
         public static Session Join(string name, string host, int port)
         {
-            var s = new Session(Mode.Client, name, port) { Status = $"Connecting to {host}:{port}..." };
+            var s = new Session(Mode.Client, name, port) { Status = $"Connecting to {host}:{port}...", RemoteHost = host };
             new Thread(() => s.ConnectLoop(host, port)) { IsBackground = true, Name = "QCoop connect" }.Start();
             return s;
         }
@@ -137,6 +139,7 @@ namespace QCoop.Net
                     string version = r.ReadString();
                     if (proto != Protocol.Version || version != Plugin.VERSION)
                     {
+                        HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";     // one of us is behind: look now
                         p.From.Send(Protocol.Build(MsgType.Reject, w => w.Write($"Version mismatch: host has QCoop {Plugin.VERSION}, you have {version}")));
                         p.From.Close("version mismatch");
                         return;
@@ -167,8 +170,16 @@ namespace QCoop.Net
                     break;
                 }
                 case MsgType.Reject:
-                    End(r.ReadString());
+                {
+                    var reason = r.ReadString();
+                    if (reason.StartsWith("Version mismatch"))
+                    {
+                        HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";
+                        reason += ". Checking for an update - try again in a minute.";
+                    }
+                    End(reason);
                     break;
+                }
                 case MsgType.PlayerJoined when Role == Mode.Client:
                 {
                     byte id = r.ReadByte();
