@@ -46,13 +46,18 @@ namespace QCoop.Sync
             if (SaveGuard.Active && !resumingJoin) SetPhase(Phase.Restoring);
         }
 
-        public static void Attach(Session s)
+        public static bool IsReadyClient => IsClient && _phase == Phase.Ready;
+        private static bool _resendBoxes;
+
+        public static void Attach(Session s, bool adopted = false, bool clientReady = false)
         {
             _session = s;
             ResetSync();
             _snapshotFor.Clear();
             _snapshotStarted = -1f;
-            SetPhase(s.Role == Session.Mode.Client ? Phase.WaitSnapshot : Phase.Idle);
+            SetPhase(s.Role == Session.Mode.Client ? (adopted && clientReady ? Phase.Ready : Phase.WaitSnapshot) : Phase.Idle);
+            // After a hot reload the box ids start over: the host re-sends its list, a client asks for it.
+            _resendBoxes = adopted;
             s.GameMessageReceived += OnGame;
             s.PlayerJoined += (id, name) => { if (s.Role == Session.Mode.Host) _snapshotFor.Add(id); };
             s.Ended += _ =>
@@ -138,6 +143,12 @@ namespace QCoop.Sync
             }
             else TickClientJoin(s);
 
+            if (_resendBoxes && Syncing)
+            {
+                _resendBoxes = false;
+                if (s.Role == Session.Mode.Host) foreach (var id in s.Players.Keys) BoxSync.SendListTo(s, id);
+                else s.SendGame(w => w.Write((byte)GameKind.Ready));
+            }
             if (Syncing)
             {
                 // Each part on its own: if a game update breaks one, the others keep working.

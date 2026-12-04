@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.8";
+        public const string VERSION = "0.3.9";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -52,10 +52,28 @@ namespace QCoop
                 try { _harmony.PatchAll(t); }
                 catch (Exception e) { Log.LogError($"Patching {t.Name} failed, that part won't sync: {e.Message}"); }
             }
-            // Hot reloaded mid-session (e.g. an auto update): pick the session back up.
+            // Hot reloaded mid-session (e.g. an auto update): take over the live connection if the previous copy
+            // handed it over, else pick the session back up by hosting / rejoining.
             HotReloader.Hooks.State.TryRemove("qcoop.resume", out var resume);
+            var handover = AppDomain.CurrentDomain.GetData(Session.HandoverKey) as System.Collections.Generic.Dictionary<string, object>;
+            AppDomain.CurrentDomain.SetData(Session.HandoverKey, null);
+            Sync.Coop.Init(resumingJoin: handover != null || (resume != null && resume.StartsWith("join|")));
+            if (handover != null)
+            {
+                if (S.Adopt(handover)) resume = null;
+                else
+                {
+                    // Couldn't take it over: close it and fall back to hosting again / rejoining.
+                    resume = (string)handover["role"] == "Host" ? "host" : $"join|{handover["remoteHost"]}|{handover["port"]}";
+                    try
+                    {
+                        foreach (object[] p in (System.Collections.Generic.List<object[]>)handover["peers"]) ((System.Net.Sockets.TcpClient)p[0]).Close();
+                        (handover["listener"] as System.Net.Sockets.TcpListener)?.Stop();
+                    }
+                    catch (Exception) { }
+                }
+            }
             S.Resume = resume;
-            Sync.Coop.Init(resumingJoin: resume != null && resume.StartsWith("join|"));
             HotReloader.Hooks.Update += OnUpdate;
             HotReloader.Hooks.LateUpdate += OnLateUpdate;
             HotReloader.Hooks.OnGUI += OnGUI;
@@ -124,13 +142,31 @@ namespace QCoop
 
             public void Join(string host, int port) => Attach(Session.Join(PlayerName.Value, host, port));
 
-            private void Attach(Session s)
+            // Carry on with the connection the previous copy of the mod handed over.
+            public bool Adopt(System.Collections.Generic.Dictionary<string, object> d)
+            {
+                try
+                {
+                    var s = Session.Adopt(d);
+                    Attach(s, adopted: true, clientReady: d.TryGetValue("ready", out var r) && r is bool b && b);
+                    s.AnnouncePlayers();
+                    Log.LogInfo($"Kept the co-op session through the reload ({s.Role}, {s.Players.Count} other players)");
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    Log.LogError($"Couldn't take over the session after the reload: {e}");
+                    return false;
+                }
+            }
+
+            private void Attach(Session s, bool adopted = false, bool clientReady = false)
             {
                 Session = s;
                 s.PlayerJoined += (id, name) => { Avatars.OnJoined(id, name); Lobby.AddLine($"* {name} joined"); };
                 s.PlayerLeft += id => { Lobby.AddLine($"* {NameOf(id)} left"); Avatars.OnLeft(id); };
                 s.PlayerStateReceived += Avatars.OnState;
-                Sync.Coop.Attach(s);
+                Sync.Coop.Attach(s, adopted, clientReady);
                 s.ChatReceived += (id, text) => Lobby.AddLine($"{NameOf(id)}: {text}");
                 s.Ended += reason =>
                 {
@@ -181,10 +217,21 @@ namespace QCoop
             public void Dispose()
             {
                 var s = Session;
+                bool handedOver = false;
                 if (s != null)
-                    HotReloader.Hooks.State["qcoop.resume"] = s.Role == Session.Mode.Host ? "host" : $"join|{s.RemoteHost}|{s.Port}";
-                HotReloader.Hooks.State["qcoop.busy"] = "0";
-                Session?.End("Mod reloaded");
+                {
+                    // Hand the live connection to the next copy of the mod; fall back to ending it and resuming.
+                    try
+                    {
+                        var extra = new System.Collections.Generic.Dictionary<string, object> { ["ready"] = Sync.Coop.IsReadyClient };
+                        handedOver = s.Detach(extra);
+                    }
+                    catch (Exception e) { Log.LogWarning($"Handover failed: {e.Message}"); }
+                    if (!handedOver)
+                        HotReloader.Hooks.State["qcoop.resume"] = s.Role == Session.Mode.Host ? "host" : $"join|{s.RemoteHost}|{s.Port}";
+                    else Log.LogInfo("Handing the co-op session over to the reloaded mod");
+                }
+                if (!handedOver) Session?.End("Mod reloaded");
                 Sync.Coop.Dispose();
                 Avatars.Clear();
                 Discovery.Dispose();

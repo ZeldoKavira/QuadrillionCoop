@@ -16,7 +16,8 @@ the first start takes about a minute longer (one-time setup). Everyone playing t
 
 **Updates install themselves** while the game runs: the mod checks GitHub every minute and swaps in a new version
 without a restart (it waits until your co-op session ends). Press **F9** to check right now - that installs a new
-version immediately, even mid-session (the session picks itself back up). If two players have different versions, the
+version immediately, even mid-session: from 0.3.9 on the connection is handed to the new version, so nobody gets
+disconnected. If two players have different versions, the
 join is refused and both games fetch the latest version right away - just join again. (Different versions of the mod can
 play together as long as their network protocol matches.)
 

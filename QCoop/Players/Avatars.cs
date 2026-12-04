@@ -160,7 +160,7 @@ namespace QCoop.Players
         }
 
         private static int SpeedParam => QuadrillionCarrots.AI.MandragoraAnimId.SPEED;
-        private const float SpeedScale = 0.25f;     // player m/s -> the creature animator's speed value
+        private const float SpeedScale = 1f;        // the creature's Run state plays at 0.2 x SPEED (m/s)
 
         private static int _colorIndex;
 
@@ -187,7 +187,7 @@ namespace QCoop.Players
             Part(PrimitiveType.Cube, r.Head.transform, new Vector3(0f, 0.02f, 0.2f), new Vector3(0.34f, 0.12f, 0.12f), Color.black);
         }
 
-        private const float ModelHeight = 1.5f;
+        private const float ModelHeight = 1.8f;      // for the name tag
 
         // A copy of one of the game's own characters (a mandragora - the walking carrot - or a robot) with everything
         // but its looks and animator removed. Instantiated under an inactive holder so none of its scripts wake up.
@@ -205,28 +205,30 @@ namespace QCoop.Players
             foreach (var c in model.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
             foreach (var c in model.GetComponentsInChildren<Rigidbody>(true)) Object.DestroyImmediate(c);
             foreach (var c in model.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(c);
+            // The prefab carries its world effects (pickup glow, wind trails): not part of the character.
+            foreach (var ps in model.GetComponentsInChildren<ParticleSystem>(true))
+                if (ps != null) Object.DestroyImmediate(ps.gameObject);
             model.name = "Model";
             model.transform.SetParent(r.Root.transform, false);
+            // The prefab's own size (~1.75 m) and pivot (at the feet) are right as they are.
             model.transform.localPosition = Vector3.zero;
             model.transform.localRotation = Quaternion.identity;
             Object.Destroy(holder);
             model.SetActive(true);
 
-            // Scale to about player height, feet on the ground.
-            var renderers = model.GetComponentsInChildren<Renderer>(true);
-            if (renderers.Length == 0) { Object.Destroy(model); return false; }
-            var bounds = renderers[0].bounds;
-            foreach (var rd in renderers) bounds.Encapsulate(rd.bounds);
-            if (bounds.size.y > 0.05f)
+            r.Animator = style == "Carrot" ? model.GetComponentInChildren<Animator>() : null;
+            if (r.Animator != null)
             {
-                float k = ModelHeight / bounds.size.y;
-                model.transform.localScale *= k;
-                model.transform.localPosition = new Vector3(0f, (r.Root.transform.position.y - bounds.min.y) * k, 0f);
+                // The controller starts in Sleep (buried); the game's own script wakes it. Go straight to running.
+                r.Animator.enabled = true;
+                r.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                r.Animator.SetBool(QuadrillionCarrots.AI.MandragoraAnimId.SLEEP, false);
+                r.Animator.SetBool(QuadrillionCarrots.AI.MandragoraAnimId.IS_DEAD, false);
+                r.Animator.Play("Run", 0, 0f);
             }
-            r.Animator = model.GetComponentInChildren<Animator>();
-            if (r.Animator != null && style != "Carrot") r.Animator = null;     // only the mandragora has a run speed
+            int renderers = model.GetComponentsInChildren<Renderer>(true).Length;
             r.LabelHeight = ModelHeight + 0.35f;
-            Plugin.Log.LogInfo($"Avatar for {r.Name}: {style} ({renderers.Length} renderers, was {bounds.size.y:0.00} m tall)");
+            Plugin.Log.LogInfo($"Avatar for {r.Name}: {style} ({renderers} renderers, animator {(r.Animator != null ? "on" : "none")})");
             return true;
         }
 

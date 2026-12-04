@@ -4,7 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>QCoop</AssemblyName>
     <Product>Quadrillion Co-op</Product>
-    <Version>0.3.8</Version>
+    <Version>0.3.9</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

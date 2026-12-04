@@ -177,8 +177,15 @@ namespace QCoop.Sync
         private static string F(float v) => v.ToString("R", Inv);
         private static string Q(SerializableQuaternion q) => $"{F(q.X)},{F(q.Y)},{F(q.Z)},{F(q.W)}";
         private static string V(SerializableVector3 v) => $"{F(v.X)},{F(v.Y)},{F(v.Z)}";
-        private static string Door(DoorSave d) => $"{(d.IsOpen ? 1 : 0)};{Q(d.Rotation)};{Q(d.TargetLocalRotation)};{F(d.HingeTargetAngle)}";
-        private static string Elevator(ElevatorSave e) => $"{V(e.Position)};{Q(e.Rotation)};{V(e.Velocity)};{e.TargetIndex};{(e.Enabled ? 1 : 0)}";
+        // Only the logical state: the current pose comes from physics and jitters, which made two games trade the
+        // same door or elevator back and forth forever. Receivers keep their own pose and get the new target.
+        private static string R(float v) => Math.Round(v, 1).ToString("0.0", Inv);
+        private static string Door(DoorSave d)
+        {
+            var q = d.TargetLocalRotation;
+            return $"{(d.IsOpen ? 1 : 0)};{R(d.HingeTargetAngle)};{R(q.X * 10)},{R(q.Y * 10)},{R(q.Z * 10)},{R(q.W * 10)}";
+        }
+        private static string Elevator(ElevatorSave e) => $"{e.TargetIndex};{(e.Enabled ? 1 : 0)}";
 
         private static float[] Floats(string s) => Array.ConvertAll(s.Split(','), x => float.Parse(x, Inv));
         private static SerializableQuaternion ParseQ(string s) { var f = Floats(s); return new SerializableQuaternion { X = f[0], Y = f[1], Z = f[2], W = f[3] }; }
@@ -224,7 +231,7 @@ namespace QCoop.Sync
                     foreach (var (k, v) in changes) { w.Write(k); w.Write(v); }
                 });
                 Sent += changes.Count;
-                foreach (var (k, v) in changes) Plugin.Log.LogInfo($"[world] sent {k} = {v}");
+                foreach (var (k, v) in changes) Plugin.Log.LogDebug($"[world] sent {k} = {v}");
             }
             ApplyIncoming();
         }
@@ -247,7 +254,7 @@ namespace QCoop.Sync
                 try
                 {
                     if (Apply(key, value)) Applied++;
-                    Plugin.Log.LogInfo($"[world] applied {key} = {value}");
+                    Plugin.Log.LogDebug($"[world] applied {key} = {value}");
                 }
                 catch (Exception e) { Plugin.Log.LogWarning($"[world] couldn't apply {key}: {e.Message}"); }
                 if (key.StartsWith("sold:"))
@@ -336,26 +343,28 @@ namespace QCoop.Sync
                 case "door":
                 {
                     var p = value.Split(';');
-                    var d = new DoorSave
+                    if (p.Length < 3) return false;
+                    var q = Floats(p[2]);
+                    void Set(DoorSave d)
                     {
-                        IsOpen = p[0] == "1",
-                        Rotation = ParseQ(p[1]),
-                        TargetLocalRotation = ParseQ(p[2]),
-                        HingeTargetAngle = float.Parse(p[3], Inv),
-                    };
-                    if (world._doors.TryGetValue(id, out var door)) { door.Restore(d); return true; }
-                    if (world._hingedDoors.TryGetValue(id, out var hinge)) { hinge.Restore(d); return true; }
+                        d.IsOpen = p[0] == "1";
+                        d.HingeTargetAngle = float.Parse(p[1], Inv);
+                        d.TargetLocalRotation = new SerializableQuaternion { X = q[0] / 10f, Y = q[1] / 10f, Z = q[2] / 10f, W = q[3] / 10f };
+                    }
+                    if (world._doors.TryGetValue(id, out var door)) { var d = door.Capture(); Set(d); door.Restore(d); return true; }
+                    if (world._hingedDoors.TryGetValue(id, out var hinge)) { var d = hinge.Capture(); Set(d); hinge.Restore(d); return true; }
                     return false;
                 }
                 case "elev":
                 {
                     var p = value.Split(';');
-                    var e = new ElevatorSave
-                    {
-                        Position = ParseV(p[0]), Rotation = ParseQ(p[1]), Velocity = ParseV(p[2]),
-                        TargetIndex = int.Parse(p[3], Inv), Enabled = p[4] == "1",
-                    };
-                    return world._elevators.TryGetValue(id, out var el) && Do(() => el.Restore(e));
+                    if (p.Length != 2 || !world._elevators.TryGetValue(id, out var el)) return false;
+                    int floor = int.Parse(p[0], Inv);
+                    bool enabled = p[1] == "1";
+                    var cur = el.Capture();
+                    if (cur.Enabled != enabled) { cur.Enabled = enabled; el.Restore(cur); }
+                    if (cur.TargetIndex != floor) el.SetTargetIndex(floor);
+                    return true;
                 }
                 case "tele":
                 {

@@ -66,18 +66,87 @@ namespace QCoop.Net
             return s;
         }
 
+        private volatile bool _detached;
+
         private void AcceptLoop()
         {
             try
             {
-                while (true)
+                while (!_detached && !_ended)
                 {
+                    // Pending() instead of a blocking accept, so Detach() can hand the listener on without closing it.
+                    if (!_listener.Pending()) { Thread.Sleep(50); continue; }
                     var tcp = _listener.AcceptTcpClient();
                     var peer = new Peer(tcp, _inbox, OnPeerClosed);
                     lock (_clients) _clients.Add(peer);
                 }
             }
             catch (Exception) { /* listener stopped */ }
+        }
+
+        // ---- hot reload handover ----
+        // A reloaded copy of the mod can't use this copy's types, so the live connection is handed over as plain .NET
+        // objects (sockets, strings, numbers) through AppDomain data. The players on the other end notice nothing.
+
+        public const string HandoverKey = "qcoop.handover";
+
+        public bool Detach(Dictionary<string, object> extra)
+        {
+            if (_ended) return false;
+            _detached = true;
+            var peers = new List<object[]>();
+            var all = Role == Mode.Host ? _clients.ToList() : (_server != null ? new List<Peer> { _server } : new List<Peer>());
+            foreach (var peer in all)
+            {
+                if (!peer.Welcomed) { peer.Close("reloading"); continue; }
+                if (!peer.Detach()) return false;
+                peers.Add(new object[] { peer.Tcp, peer.Id, peer.Name });
+            }
+            var pending = new List<object[]>();
+            while (_inbox.TryDequeue(out var pk)) pending.Add(new object[] { all.IndexOf(pk.From), pk.Data });
+            var data = new Dictionary<string, object>(extra)
+            {
+                ["role"] = Role.ToString(), ["localId"] = LocalId, ["localName"] = LocalName, ["port"] = _port,
+                ["remoteHost"] = RemoteHost, ["nextId"] = _nextId, ["status"] = Status, ["listener"] = _listener,
+                ["peers"] = peers, ["pending"] = pending, ["players"] = new Dictionary<byte, string>(Players),
+            };
+            AppDomain.CurrentDomain.SetData(HandoverKey, data);
+            _ended = true;      // this copy is done; the connection lives on
+            return true;
+        }
+
+        public static Session Adopt(Dictionary<string, object> d)
+        {
+            var role = (string)d["role"] == "Host" ? Mode.Host : Mode.Client;
+            var s = new Session(role, (string)d["localName"], (int)d["port"])
+            {
+                LocalId = (byte)d["localId"], RemoteHost = (string)d["remoteHost"], _nextId = (byte)d["nextId"], Status = (string)d["status"],
+            };
+            foreach (var (id, name) in (Dictionary<byte, string>)d["players"]) s.Players[id] = name;
+            var peers = new List<Peer>();
+            foreach (object[] p in (List<object[]>)d["peers"])
+            {
+                var peer = new Peer((TcpClient)p[0], s._inbox, s.OnPeerClosed) { Id = (byte)p[1], Name = (string)p[2], Welcomed = true };
+                peers.Add(peer);
+                if (role == Mode.Host) s._clients.Add(peer); else s._server = peer;
+            }
+            foreach (object[] f in (List<object[]>)d["pending"])
+            {
+                int i = (int)f[0];
+                if (i >= 0 && i < peers.Count) s._inbox.Enqueue(new Packet(peers[i], (byte[])f[1]));
+            }
+            if (role == Mode.Host)
+            {
+                s._listener = (TcpListener)d["listener"];
+                new Thread(s.AcceptLoop) { IsBackground = true, Name = "QCoop accept" }.Start();
+            }
+            return s;
+        }
+
+        // After Adopt, once the new copy has hooked its events: rebuild everyone's avatar etc.
+        public void AnnouncePlayers()
+        {
+            foreach (var (id, name) in Players.ToList()) PlayerJoined?.Invoke(id, name);
         }
 
         private void ConnectLoop(string host, int port)

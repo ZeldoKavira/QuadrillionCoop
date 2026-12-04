@@ -8,6 +8,8 @@ namespace QCoop.Net
 {
     // One TCP connection. A reader thread turns frames into Packets on the session's inbox; a writer thread drains the
     // outbox, so the main thread never blocks on the socket. Nothing here touches Unity or il2cpp objects.
+    // Detach() stops both threads between frames without closing the socket, so a hot-reloaded copy of the mod can
+    // carry on with the same connection (see Session.Detach / Adopt).
     internal sealed class Peer
     {
         public byte Id;                 // player id once welcomed (host's own id is 0)
@@ -21,8 +23,11 @@ namespace QCoop.Net
         private readonly ConcurrentQueue<Packet> _inbox;
         private readonly Action<Peer, string> _onClosed;
         private int _closed;
+        private volatile bool _detaching;
+        private readonly Thread _reader, _writer;
 
         public bool Closed => _closed != 0;
+        public TcpClient Tcp => _tcp;
 
         public Peer(TcpClient tcp, ConcurrentQueue<Packet> inbox, Action<Peer, string> onClosed)
         {
@@ -32,8 +37,10 @@ namespace QCoop.Net
             _inbox = inbox;
             _onClosed = onClosed;
             Address = tcp.Client.RemoteEndPoint?.ToString() ?? "?";
-            new Thread(ReadLoop) { IsBackground = true, Name = "QCoop read " + Address }.Start();
-            new Thread(WriteLoop) { IsBackground = true, Name = "QCoop write " + Address }.Start();
+            _reader = new Thread(ReadLoop) { IsBackground = true, Name = "QCoop read " + Address };
+            _writer = new Thread(WriteLoop) { IsBackground = true, Name = "QCoop write " + Address };
+            _reader.Start();
+            _writer.Start();
         }
 
         public void Send(byte[] payload)
@@ -49,6 +56,9 @@ namespace QCoop.Net
             {
                 while (!Closed)
                 {
+                    // Wait for data in short steps so Detach() can stop us between frames.
+                    if (!_tcp.Client.Poll(100_000, SelectMode.SelectRead)) { if (_detaching) return; continue; }
+                    if (_detaching && _tcp.Client.Available == 0) return;
                     ReadExactly(header, 4);
                     int len = BitConverter.ToInt32(header, 0);
                     if (len <= 0 || len > Protocol.MaxFrame) throw new IOException($"bad frame length {len}");
@@ -57,7 +67,21 @@ namespace QCoop.Net
                     _inbox.Enqueue(new Packet(this, data));
                 }
             }
-            catch (Exception e) { Close(e is IOException || e is ObjectDisposedException || e is SocketException ? "connection lost" : e.Message); }
+            catch (Exception e)
+            {
+                if (_detaching) return;
+                Close(e is IOException || e is ObjectDisposedException || e is SocketException ? "connection lost" : e.Message);
+            }
+        }
+
+        // Stop the threads, keep the socket open. True if both stopped cleanly (then the TcpClient can be handed on).
+        public bool Detach()
+        {
+            if (Closed) return false;
+            _detaching = true;
+            try { _outbox.CompleteAdding(); } catch { }
+            bool ok = _writer.Join(1500) & _reader.Join(1500);
+            return ok && !Closed;
         }
 
         private void ReadExactly(byte[] buf, int count)
@@ -81,7 +105,7 @@ namespace QCoop.Net
                     _stream.Write(payload, 0, payload.Length);
                 }
             }
-            catch (Exception) { Close("connection lost"); }
+            catch (Exception) { if (!_detaching) Close("connection lost"); }
         }
 
         public void Close(string reason)
