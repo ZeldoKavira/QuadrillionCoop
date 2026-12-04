@@ -17,6 +17,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   public static IntPtr UnityWindow(uint pid) {
@@ -56,8 +57,9 @@ switch ($cmd) {
   "max" { [W]::ShowWindow($h, 3) | Out-Null; "maximized" }
   "key" {
     $vk = [Convert]::ToByte($a, 16)
-    [W]::keybd_event($vk, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80
-    [W]::keybd_event($vk, 0, 2, [IntPtr]::Zero)
+    $sc = [byte][W]::MapVirtualKey($vk, 0)
+    [W]::keybd_event($vk, $sc, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 120
+    [W]::keybd_event($vk, $sc, 2, [IntPtr]::Zero)
     "pressed $a"
   }
 }
