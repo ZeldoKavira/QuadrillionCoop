@@ -86,7 +86,9 @@ namespace QCoop.Players
                 {
                     var t = player.transform;
                     var pos = t.position;
-                    float yaw = t.eulerAngles.y, pitch = player.LookPitch;
+                    // Looking around turns the camera, not the character's transform: face where the camera faces.
+                    var cam = Game.Camera;
+                    float yaw = cam != null ? cam.transform.eulerAngles.y : t.eulerAngles.y, pitch = player.LookPitch;
                     byte flags = (byte)((player.IsSprinting() ? 1 : 0) | (player.IsCrouched() ? 2 : 0));
                     session.SendState(w =>
                     {
