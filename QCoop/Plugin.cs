@@ -18,13 +18,14 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.7";
+        public const string VERSION = "0.3.8";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
         internal static ConfigEntry<int> Port;
         internal static ConfigEntry<Key> LobbyKey;
         internal static ConfigEntry<Key> UpdateKey;
+        internal static ConfigEntry<string> AvatarStyle;
 
         internal static State S;
         private Harmony _harmony;
@@ -35,6 +36,9 @@ namespace QCoop
             PlayerName = Config.Bind("General", "PlayerName", "", "Your name in co-op. Empty = your Steam name.");
             Port = Config.Bind("General", "Port", Protocol.DefaultPort, "TCP port used when hosting (LAN discovery uses the next port, UDP).");
             LobbyKey = Config.Bind("General", "LobbyKey", Key.F8, "Opens the co-op window.");
+            AvatarStyle = Config.Bind("General", "AvatarStyle", "Carrot", new ConfigDescription(
+                "How other players look: Carrot (a walking mandragora), Robot, or Simple (a capsule).",
+                new AcceptableValueList<string>("Carrot", "Robot", "Simple")));
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
 
@@ -42,9 +46,12 @@ namespace QCoop
             S.Discovery.StartListening();
 
             _harmony = new Harmony(GUID);
-            _harmony.PatchAll(typeof(Sync.CarrotSync));
-            _harmony.PatchAll(typeof(Sync.HostOnly));
-            _harmony.PatchAll(typeof(Sync.LooseCarrots));
+            // One group failing (e.g. after a game update) must not stop the others or the mod.
+            foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync) })
+            {
+                try { _harmony.PatchAll(t); }
+                catch (Exception e) { Log.LogError($"Patching {t.Name} failed, that part won't sync: {e.Message}"); }
+            }
             // Hot reloaded mid-session (e.g. an auto update): pick the session back up.
             HotReloader.Hooks.State.TryRemove("qcoop.resume", out var resume);
             S.Resume = resume;

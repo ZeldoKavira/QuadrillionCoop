@@ -17,7 +17,8 @@ the first start takes about a minute longer (one-time setup). Everyone playing t
 **Updates install themselves** while the game runs: the mod checks GitHub every minute and swaps in a new version
 without a restart (it waits until your co-op session ends). Press **F9** to check right now - that installs a new
 version immediately, even mid-session (the session picks itself back up). If two players have different versions, the
-join is refused and both games fetch the latest version right away - just join again.
+join is refused and both games fetch the latest version right away - just join again. (Different versions of the mod can
+play together as long as their network protocol matches.)
 
 Uninstall: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ZeldoKavira/QuadrillionCoop/main/install/install.ps1))) -Uninstall`
 
@@ -38,7 +39,7 @@ Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 
 
 | Thing | How |
 | --- | --- |
-| Players | Everyone sees everyone else as a coloured figure with a name tag. |
+| Players | Everyone sees everyone else as a walking carrot (the game's mandragora) with a name tag. `AvatarStyle` in the co-op config: Carrot, Robot or Simple. |
 | Fields | A carrot pulled out of the ground anywhere disappears from the ground everywhere. |
 | Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. |
 | Replant lever | Pulling it replants lost carrots for everyone. |
@@ -46,6 +47,7 @@ Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 
 | Coins | One shared wallet. Earning or spending anywhere changes it for everyone. |
 | Upgrades & tools | Buying an upgrade level or unlocking a tool gives it to everyone. |
 | World | Zones, gates, doors, chests, coin piles, sell points, purchasables, teleports and their stones, safes, field keys, targets, collectables, elevators and hatches, great gates and energy balls, pullable props, befriended cats, fountain cooldowns. |
+| Fountain buffs | Drinking from a fountain gives everyone the same buff for the same time. |
 | Creatures | A mandragora or explosive carrot that is caught or destroyed is gone for everyone. |
 | Carrot boxes | Boxes appear, move, fill and get sold for everyone. |
 | Robots | Work in the host's game (their harvest and sales count like a player's); everyone sees them where the host's are. Buying one buys it for everyone. |

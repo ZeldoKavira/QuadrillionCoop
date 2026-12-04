@@ -24,6 +24,10 @@ namespace QCoop.Players
             public string Name;
             public readonly List<Sample> Samples = new List<Sample>();
             public GameObject Root, Head;
+            public Animator Animator;
+            public float LabelHeight = 2.15f;
+            public Vector3 LastPos;
+            public float Speed;
             public Vector3 Position;
             public bool HasPose;
             public byte Flags;
@@ -137,10 +141,26 @@ namespace QCoop.Players
             r.Flags = b.Flags;
             r.Root.transform.position = pos;
             r.Root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-            r.Head.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-            float height = (b.Flags & 2) != 0 ? 0.7f : 1f;
-            r.Root.transform.localScale = new Vector3(1f, height, 1f);
+            if (r.Animator != null)
+            {
+                // Ground speed, smoothed, drives the creature's run cycle.
+                var d = pos - r.LastPos;
+                d.y = 0f;
+                float dt = Mathf.Max(Time.unscaledDeltaTime, 0.001f);
+                r.Speed = Mathf.Lerp(r.Speed, Mathf.Min(d.magnitude / dt, 20f), 1f - Mathf.Exp(-dt * 8f));
+                r.Animator.SetFloat(SpeedParam, r.Speed * SpeedScale);
+            }
+            else if (r.Head != null)
+            {
+                r.Head.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                float height = (b.Flags & 2) != 0 ? 0.7f : 1f;
+                r.Root.transform.localScale = new Vector3(1f, height, 1f);
+            }
+            r.LastPos = pos;
         }
+
+        private static int SpeedParam => QuadrillionCarrots.AI.MandragoraAnimId.SPEED;
+        private const float SpeedScale = 0.25f;     // player m/s -> the creature animator's speed value
 
         private static int _colorIndex;
 
@@ -150,6 +170,13 @@ namespace QCoop.Players
             r.Root = new GameObject("QCoop Player " + r.Name);
             Object.DontDestroyOnLoad(r.Root);
 
+            var style = Plugin.AvatarStyle.Value;
+            if (style != "Simple")
+            {
+                try { if (BuildModel(r, style)) return; }
+                catch (System.Exception e) { Plugin.Log.LogWarning($"{style} avatar failed, using the simple one: {e.Message}"); }
+            }
+
             var body = Part(PrimitiveType.Capsule, r.Root.transform, new Vector3(0f, 0.85f, 0f), new Vector3(0.6f, 0.85f, 0.6f), color);
             body.name = "Body";
             r.Head = new GameObject("Head");
@@ -158,6 +185,49 @@ namespace QCoop.Players
             Part(PrimitiveType.Sphere, r.Head.transform, Vector3.zero, Vector3.one * 0.45f, color);
             // Visor, so you can see where they look.
             Part(PrimitiveType.Cube, r.Head.transform, new Vector3(0f, 0.02f, 0.2f), new Vector3(0.34f, 0.12f, 0.12f), Color.black);
+        }
+
+        private const float ModelHeight = 1.5f;
+
+        // A copy of one of the game's own characters (a mandragora - the walking carrot - or a robot) with everything
+        // but its looks and animator removed. Instantiated under an inactive holder so none of its scripts wake up.
+        private static bool BuildModel(Remote r, string style)
+        {
+            var config = QuadrillionCarrots.Game.Config;
+            Component prefab = style == "Robot" ? config?.RobotPrefab : config?.MandragoraPrefab;
+            if (prefab == null) return false;
+
+            var holder = new GameObject("QCoop avatar staging");
+            holder.SetActive(false);
+            var model = Object.Instantiate(prefab.gameObject, holder.transform);
+            foreach (var c in model.GetComponentsInChildren<MonoBehaviour>(true)) Object.DestroyImmediate(c);
+            foreach (var c in model.GetComponentsInChildren<UnityEngine.AI.NavMeshAgent>(true)) Object.DestroyImmediate(c);
+            foreach (var c in model.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+            foreach (var c in model.GetComponentsInChildren<Rigidbody>(true)) Object.DestroyImmediate(c);
+            foreach (var c in model.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(c);
+            model.name = "Model";
+            model.transform.SetParent(r.Root.transform, false);
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.identity;
+            Object.Destroy(holder);
+            model.SetActive(true);
+
+            // Scale to about player height, feet on the ground.
+            var renderers = model.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) { Object.Destroy(model); return false; }
+            var bounds = renderers[0].bounds;
+            foreach (var rd in renderers) bounds.Encapsulate(rd.bounds);
+            if (bounds.size.y > 0.05f)
+            {
+                float k = ModelHeight / bounds.size.y;
+                model.transform.localScale *= k;
+                model.transform.localPosition = new Vector3(0f, (r.Root.transform.position.y - bounds.min.y) * k, 0f);
+            }
+            r.Animator = model.GetComponentInChildren<Animator>();
+            if (r.Animator != null && style != "Carrot") r.Animator = null;     // only the mandragora has a run speed
+            r.LabelHeight = ModelHeight + 0.35f;
+            Plugin.Log.LogInfo($"Avatar for {r.Name}: {style} ({renderers.Length} renderers, was {bounds.size.y:0.00} m tall)");
+            return true;
         }
 
         private static GameObject Part(PrimitiveType type, Transform parent, Vector3 localPos, Vector3 scale, Color color)
@@ -215,7 +285,7 @@ namespace QCoop.Players
             foreach (var r in _remotes.Values)
             {
                 if (!r.HasPose) continue;
-                var world = r.Position + Vector3.up * 2.15f;
+                var world = r.Position + Vector3.up * r.LabelHeight;
                 var sp = cam.WorldToScreenPoint(world);
                 if (sp.z <= 0f) continue;
                 float dist = sp.z;

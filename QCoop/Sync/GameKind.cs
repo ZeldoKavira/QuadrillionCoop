@@ -13,5 +13,6 @@ namespace QCoop.Sync
         Loose = 8,          // any: string managerId, int adds, adds x (pid, field, pos, rot, scale), int removes, removes x pid
         Replant = 9,        // any: someone pulled a replant lever
         Boxes = 10,         // any: byte op + payload, see BoxSync
+        Buff = 11,          // any: int BonusType, float value, float duration - a fountain drink
     }
 }

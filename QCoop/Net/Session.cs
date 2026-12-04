@@ -137,12 +137,19 @@ namespace QCoop.Net
                     int proto = r.ReadInt32();
                     string name = Clean(r.ReadString());
                     string version = r.ReadString();
-                    if (proto != Protocol.Version || version != Plugin.VERSION)
+                    // Only the wire protocol has to match; different mod versions on the same protocol play together
+                    // (newer messages are ignored by older copies), so an update never locks anyone out mid-evening.
+                    if (proto != Protocol.Version)
                     {
                         HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";     // one of us is behind: look now
                         p.From.Send(Protocol.Build(MsgType.Reject, w => w.Write($"Version mismatch: host has QCoop {Plugin.VERSION}, you have {version}")));
                         p.From.Close("version mismatch");
                         return;
+                    }
+                    if (version != Plugin.VERSION)
+                    {
+                        Plugin.Log.LogInfo($"{name} has QCoop {version} (host {Plugin.VERSION}); same protocol, letting them in");
+                        HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";
                     }
                     if (_nextId == 255) { p.From.Send(Protocol.Build(MsgType.Reject, w => w.Write("Server full"))); p.From.Close("full"); return; }
                     p.From.Id = _nextId++;

@@ -72,6 +72,7 @@ namespace QCoop.Sync
             RobotSync.Reset();
             LooseCarrots.Reset();
             BoxSync.Reset();
+            BuffSync.Reset();
         }
 
         private static void SetPhase(Phase p)
@@ -114,6 +115,9 @@ namespace QCoop.Sync
                 case GameKind.Boxes:
                     BoxSync.Receive(r);
                     break;
+                case GameKind.Buff:
+                    BuffSync.Receive(from, r);
+                    break;
                 case GameKind.Ready when !IsClient:
                     Plugin.Log.LogInfo($"Player {from} is in the world");
                     if (WorldLoaded) BoxSync.SendListTo(_session, from);
@@ -142,6 +146,7 @@ namespace QCoop.Sync
                 Step("wallet", () => Wallet.Tick(s));
                 Step("world", () => WorldState.Tick(s));
                 Step("boxes", () => BoxSync.Tick(s));
+                Step("buffs", () => BuffSync.Tick(s));
                 Step("robots", () => { if (s.Role == Session.Mode.Host) RobotSync.HostTick(s); else RobotSync.ClientTick(); });
             }
         }
