@@ -1,9 +1,10 @@
 bin/
 obj/
 refs/
-decomp/
+/decomp/
 tools/il2cppinterop-src/
 tools/cpp2il-src/
 *.user
 save-backup/
 dist/
+tools/Cpp2IL.exe
