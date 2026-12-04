@@ -56,9 +56,11 @@ namespace QCoop.Net
             {
                 while (!Closed)
                 {
+                    // Stop at a frame boundary when detaching, even with more data waiting: the rest stays in the
+                    // socket for the next copy of the mod. (Waiting for a quiet moment never comes mid-game.)
+                    if (_detaching) return;
                     // Wait for data in short steps so Detach() can stop us between frames.
-                    if (!_tcp.Client.Poll(100_000, SelectMode.SelectRead)) { if (_detaching) return; continue; }
-                    if (_detaching && _tcp.Client.Available == 0) return;
+                    if (!_tcp.Client.Poll(100_000, SelectMode.SelectRead)) continue;
                     ReadExactly(header, 4);
                     int len = BitConverter.ToInt32(header, 0);
                     if (len <= 0 || len > Protocol.MaxFrame) throw new IOException($"bad frame length {len}");
