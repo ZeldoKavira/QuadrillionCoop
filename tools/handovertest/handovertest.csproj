@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><LangVersion>latest</LangVersion><RollForward>Major</RollForward></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\QCoop\Net\Peer.cs" />
+    <Compile Include="..\..\QCoop\Net\Session.cs" />
+    <Compile Include="..\..\QCoop\Net\Protocol.cs" />
+  </ItemGroup>
+</Project>
