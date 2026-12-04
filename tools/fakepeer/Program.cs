@@ -10,7 +10,7 @@ void Send(byte type, Action<BinaryWriter> body) {
   var ms = new MemoryStream(); var w = new BinaryWriter(ms, Encoding.UTF8); w.Write(type); body(w); w.Flush();
   var data = ms.ToArray(); lock (sendLock) { st.Write(BitConverter.GetBytes(data.Length)); st.Write(data); }
 }
-byte myId = 255; string lastMgr = null; double lastBal = -1; float[] target = null; var start = DateTime.UtcNow;
+byte myId = 255; string lastMgr = null; bool sawRobots = false; double lastBal = -1; float[] target = null; var start = DateTime.UtcNow;
 Send(1, w => { w.Write(1); w.Write(name); w.Write(ver); });
 new Thread(() => {
   var hdr = new byte[4];
@@ -30,6 +30,9 @@ new Thread(() => {
                  if (kind == 2) { string mgr = r.ReadString(); int n = r.ReadInt32(); var ids = new List<string>(); for (int i = 0; i < n; i++) { int pid = r.ReadInt32(); int f = r.ReadInt32(); if (i < 5) ids.Add($"{pid}/{f}"); }
                                   Console.WriteLine($"carrots from {id}: {mgr} x{n}: {string.Join(" ", ids)}"); lastMgr = mgr; }
                  else if (kind == 4) { double v = r.ReadDouble(); if (v != lastBal) Console.WriteLine($"balance {v:0.00}"); lastBal = v; }
+                 else if (kind == 6) { int n = r.ReadInt32(); for (int i = 0; i < n; i++) Console.WriteLine($"world {id}: {r.ReadString()} = {r.ReadString()}"); }
+                 else if (kind == 7) { int n = r.ReadInt32(); if (!sawRobots) { Console.WriteLine($"robots: {n}"); for (int i = 0; i < Math.Min(n, 3); i++) Console.WriteLine($"  robot {r.ReadString()} at {r.ReadSingle():0.0},{r.ReadSingle():0.0},{r.ReadSingle():0.0} {r.ReadSingle()} {r.ReadSingle()} {r.ReadSingle()} {r.ReadSingle()}"); } sawRobots = true; }
+                 else if (kind == 8) { string mgr = r.ReadString(); int na = r.ReadInt32(); r.ReadBytes(na * 40); int nr = r.ReadInt32(); Console.WriteLine($"loose {mgr}: +{na} -{nr}"); }
                  else Console.WriteLine($"game msg from {id}, {data.Length} bytes, kind {kind}"); break; }
     } } } catch (Exception e) { Console.WriteLine("read ended: " + e.Message); Environment.Exit(0); }
 }) { IsBackground = true }.Start();
@@ -43,6 +46,14 @@ while ((DateTime.UtcNow - start).TotalSeconds < seconds) {
   if (File.Exists(cmdFile)) { var lines = File.ReadAllLines(cmdFile); File.Delete(cmdFile);
     foreach (var line in lines) { var ca = line.Split(' ', StringSplitOptions.RemoveEmptyEntries); if (ca.Length == 0) continue;
       if (ca[0] == "coins") { double d = double.Parse(ca[1]); int s2 = ++seq; Send(10, w => { w.Write(myId); w.Write((byte)3); w.Write(s2); w.Write(d); }); Console.WriteLine($"sent coins {d}"); }
+      if (ca[0] == "world") { Send(10, w => { w.Write(myId); w.Write((byte)6); w.Write(1); w.Write(ca[1]); w.Write(ca[2]); }); Console.WriteLine($"sent world {ca[1]}={ca[2]}"); }
+      if (ca[0] == "replant") { Send(10, w => { w.Write(myId); w.Write((byte)9); }); Console.WriteLine("sent replant"); }
+      if (ca[0] == "loose") { var nums = ca.Skip(2).ToArray(); int cnt = nums.Length / 5;
+        Send(10, w => { w.Write(myId); w.Write((byte)8); w.Write(ca[1]); w.Write(cnt);
+          for (int i = 0; i < cnt; i++) { w.Write(int.Parse(nums[i*5])); w.Write(int.Parse(nums[i*5+1]));
+            w.Write(float.Parse(nums[i*5+2], System.Globalization.CultureInfo.InvariantCulture)); w.Write(float.Parse(nums[i*5+3], System.Globalization.CultureInfo.InvariantCulture)); w.Write(float.Parse(nums[i*5+4], System.Globalization.CultureInfo.InvariantCulture));
+            w.Write(0f); w.Write(0f); w.Write(0.7071f); w.Write(0.7071f); w.Write(1f); }
+          w.Write(0); }); Console.WriteLine($"sent {cnt} loose"); }
       if (ca[0] == "carrots") { var rest = ca.Skip(2).Select(int.Parse).ToArray(); Send(10, w => { w.Write(myId); w.Write((byte)2); w.Write(ca[1]); w.Write(rest.Length / 2); foreach (var v in rest) w.Write(v); }); Console.WriteLine($"sent {rest.Length / 2} carrots"); } } }
   if (target == null) continue;
   double t = (DateTime.UtcNow - start).TotalSeconds; float a = (float)(t * 0.8);

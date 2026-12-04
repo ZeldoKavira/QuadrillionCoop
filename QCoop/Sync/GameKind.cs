@@ -8,5 +8,9 @@ namespace QCoop.Sync
         CoinDelta = 3,      // client -> host: int seq, double delta
         Balance = 4,        // host -> all: double coins, byte n, n x (byte player, int ackedSeq)
         Ready = 5,          // client -> host: loaded the host's world
+        WorldState = 6,     // any: int n, n x (string key, string value) - see WorldState
+        Robots = 7,         // host -> all: int n, n x (string saveId, Vector3 pos, Quaternion rot)
+        Loose = 8,          // any: string managerId, int adds, adds x (pid, field, pos, rot, scale), int removes, removes x pid
+        Replant = 9,        // any: someone pulled a replant lever
     }
 }

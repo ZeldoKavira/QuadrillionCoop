@@ -48,8 +48,7 @@ namespace QCoop.Sync
         public static void Attach(Session s)
         {
             _session = s;
-            CarrotSync.Reset();
-            Wallet.Reset();
+            ResetSync();
             _snapshotFor.Clear();
             _snapshotStarted = -1f;
             SetPhase(s.Role == Session.Mode.Client ? Phase.WaitSnapshot : Phase.Idle);
@@ -58,10 +57,19 @@ namespace QCoop.Sync
             s.Ended += _ =>
             {
                 _session = null;
-                CarrotSync.Reset();
+                ResetSync();
                 if (s.Role == Session.Mode.Client && SaveGuard.Active) SetPhase(Phase.Restoring);
                 else SetPhase(Phase.Idle);
             };
+        }
+
+        private static void ResetSync()
+        {
+            CarrotSync.Reset();
+            Wallet.Reset();
+            WorldState.Reset();
+            RobotSync.Reset();
+            LooseCarrots.Reset();
         }
 
         private static void SetPhase(Phase p)
@@ -89,6 +97,18 @@ namespace QCoop.Sync
                 case GameKind.Balance when IsClient:
                     if (_phase == Phase.Ready) Wallet.OnBalance(_session.LocalId, r);
                     break;
+                case GameKind.WorldState:
+                    WorldState.Receive(r);
+                    break;
+                case GameKind.Robots when IsClient:
+                    RobotSync.Receive(r);
+                    break;
+                case GameKind.Loose:
+                    LooseCarrots.Receive(r);
+                    break;
+                case GameKind.Replant:
+                    if (Syncing) LooseCarrots.ReceiveReplant();
+                    break;
                 case GameKind.Ready when !IsClient:
                     Plugin.Log.LogInfo($"Player {from} is in the world");
                     break;
@@ -112,7 +132,12 @@ namespace QCoop.Sync
             {
                 CarrotSync.ApplyIncoming();
                 CarrotSync.Flush(s);
+                LooseCarrots.ApplyIncoming();
+                LooseCarrots.Tick(s);
                 Wallet.Tick(s);
+                WorldState.Tick(s);
+                if (s.Role == Session.Mode.Host) RobotSync.HostTick(s);
+                else RobotSync.ClientTick();
             }
         }
 
@@ -180,7 +205,7 @@ namespace QCoop.Sync
                     if (WorldLoaded && !Game.World.IsLoading)
                     {
                         SetPhase(Phase.Ready);
-                        Wallet.Reset();
+                        ResetSync();
                         s.SendGame(w => w.Write((byte)GameKind.Ready));
                         Plugin.Log.LogInfo("In the host's world");
                     }
@@ -211,7 +236,7 @@ namespace QCoop.Sync
         public static void Dispose()
         {
             _session = null;
-            CarrotSync.Reset();
+            ResetSync();
         }
     }
 }

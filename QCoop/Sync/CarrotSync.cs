@@ -94,6 +94,12 @@ namespace QCoop.Sync
             }
         }
 
+        public static void Enqueue(string managerId, int pid, int fieldId)
+        {
+            if (!_incoming.TryGetValue(managerId, out var set)) _incoming[managerId] = set = new Dictionary<int, int>();
+            set[pid] = fieldId;
+        }
+
         public static void Receive(BinaryReader r)
         {
             string id = r.ReadString();

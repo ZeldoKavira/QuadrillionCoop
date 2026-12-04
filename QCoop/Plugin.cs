@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.1.0";
+        public const string VERSION = "0.2.0";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -42,6 +42,7 @@ namespace QCoop
             _harmony = new Harmony(GUID);
             _harmony.PatchAll(typeof(Sync.CarrotSync));
             _harmony.PatchAll(typeof(Sync.HostOnly));
+            _harmony.PatchAll(typeof(Sync.LooseCarrots));
             Sync.Coop.Init();
             HotReloader.Hooks.Update += OnUpdate;
             HotReloader.Hooks.LateUpdate += OnLateUpdate;

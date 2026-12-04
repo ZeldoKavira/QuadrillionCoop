@@ -25,8 +25,13 @@ new Thread(() => { var hdr = new byte[4]; try { while (true) {
                break; }
   } } } catch (Exception e) { Console.WriteLine("read ended: " + e.Message); } }) { IsBackground = true }.Start();
 double sentBal = -1;
+// Optional: "robot <saveId> x y z" in fakehost-cmd.txt moves that robot (sent 10x/s like a real host).
+string robotId = null; float[] robotPos = null; string hcmd = Path.Combine(Path.GetTempPath(), "fakehost-cmd.txt");
 while ((DateTime.UtcNow - start).TotalSeconds < seconds) {
   Thread.Sleep(100);
+  if (File.Exists(hcmd)) { var a = File.ReadAllText(hcmd).Trim().Split(' '); File.Delete(hcmd); if (a[0] == "robot") { robotId = a[1]; robotPos = a.Skip(2).Select(float.Parse).ToArray(); Console.WriteLine($"moving robot {robotId}"); } }
+  if (ready && robotId != null) { var id2 = robotId; var p2 = robotPos; float t2 = (float)(DateTime.UtcNow - start).TotalSeconds;
+    Send(10, w => { w.Write((byte)0); w.Write((byte)7); w.Write(1); w.Write(id2); w.Write(p2[0] + MathF.Cos(t2)); w.Write(p2[1]); w.Write(p2[2] + MathF.Sin(t2)); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(1f); }); }
   if (ready && balance != sentBal) { sentBal = balance; double b = balance; int s = lastSeq;
     Send(10, w => { w.Write((byte)0); w.Write((byte)4); w.Write(b); w.Write((byte)1); w.Write((byte)1); w.Write(s); }); Console.WriteLine($"sent balance {b:0.00}"); }
 }

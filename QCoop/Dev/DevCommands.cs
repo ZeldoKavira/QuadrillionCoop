@@ -18,8 +18,17 @@ namespace QCoop.Dev
         private static readonly string File_ = Path.Combine(Paths.ConfigPath, "qcoop-cmd.txt");
         private static float _next;
 
+        private static System.Collections.Generic.List<string> _verify;
+        private static float _verifyAt;
+
         public static void Tick(Plugin.State st)
         {
+            if (_verify != null && Time.unscaledTime >= _verifyAt)
+            {
+                var cur = Sync.WorldState.DebugCapture();
+                foreach (var k in _verify) Plugin.Log.LogInfo($"[dev] verify {k}: {(cur.ContainsKey(k) ? "OK" : "missing")}");
+                _verify = null;
+            }
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 0.5f;
             if (!File.Exists(File_)) return;
@@ -58,6 +67,8 @@ namespace QCoop.Dev
                     var p = Players.Avatars.LocalPlayer();
                     Plugin.Log.LogInfo($"[dev] loaded={Game.World?.IsLoaded} player={(p != null ? p.transform.position.ToString() : "none")} " +
                                        $"session={(st.Session == null ? "none" : st.Session.Role + " " + st.Session.Status + " players=" + st.Session.Players.Count)}");
+                    var gc = Game.Camera; var mc = Camera.main;
+                    Plugin.Log.LogInfo($"[dev] Game.Camera {gc?.name} {gc?.transform.position} fwd {gc?.transform.forward}; main {mc?.name} {mc?.transform.position} fwd {mc?.transform.forward}");
                     foreach (var (id, name, pos, has) in st.Avatars.List())
                         Plugin.Log.LogInfo($"[dev]   remote {id} {name} {(has ? pos.ToString() : "no pose")}");
                     break;
@@ -99,6 +110,86 @@ namespace QCoop.Dev
                     var ci = System.Globalization.CultureInfo.InvariantCulture;
                     p.SetRotation(Quaternion.Euler(0f, float.Parse(a[1], ci), 0f));
                     if (a.Length > 2) p.RestorePitch(float.Parse(a[2], ci));
+                    break;
+                }
+                case "world":
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var map = Sync.WorldState.DebugCapture();
+                    Plugin.Log.LogInfo($"[dev] capture took {sw.Elapsed.TotalMilliseconds:0.0} ms");
+                    var counts = new System.Collections.Generic.SortedDictionary<string, int>();
+                    foreach (var k in map.Keys) { var kind = k.Substring(0, k.IndexOf(':')); counts[kind] = counts.TryGetValue(kind, out var c) ? c + 1 : 1; }
+                    Plugin.Log.LogInfo($"[dev] world keys {map.Count}: {string.Join(", ", System.Linq.Enumerable.Select(counts, kv => kv.Key + "=" + kv.Value))}");
+                    foreach (var (k, v) in map) if (a.Length > 1 && k.StartsWith(a[1])) Plugin.Log.LogInfo($"[dev]   {k} = {v}");
+                    Plugin.Log.LogInfo($"[dev] world sent={Sync.WorldState.Sent} applied={Sync.WorldState.Applied} loose sent={Sync.LooseCarrots.Sent} applied={Sync.LooseCarrots.Applied} poll={Sync.LooseCarrots.LastPollMs:0.0} ms over {Sync.LooseCarrots.Chunks} chunks");
+                    break;
+                }
+                case "loosetest":
+                {
+                    // fakepeer command: lay 20 carrots from the chunk ahead down as remote loose carrots, 1 m higher.
+                    var p = Players.Avatars.LocalPlayer();
+                    var pos = p.transform.position + Ahead() * 6f;
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var m in UnityEngine.Object.FindObjectsByType<CarrotManagerBurst>(FindObjectsSortMode.None))
+                    {
+                        if (!m.Contains(pos) || !m._chunks.TryGetValue(m.WorldToChunk(pos), out var chunk)) continue;
+                        var pids = Sync.CarrotSync.ReadIntList(chunk, "PersistentId");
+                        var fields = Sync.CarrotSync.ReadIntList(chunk, "FieldId");
+                        sb.Append("loose ").Append(WorldSaveId.For(m.Terrain));
+                        for (int i = 0; i < Math.Min(20, pids.Length); i++)
+                        {
+                            var c = pos + new Vector3((i % 5) * 0.5f, 0.3f, (i / 5) * 0.5f);
+                            sb.Append($" {pids[i]} {fields[i]} {c.x.ToString(System.Globalization.CultureInfo.InvariantCulture)} {c.y.ToString(System.Globalization.CultureInfo.InvariantCulture)} {c.z.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+                        }
+                        sb.AppendLine();
+                        Plugin.Log.LogInfo($"[dev] loosetest pids {pids[0]}..{pids[Math.Min(19, pids.Length - 1)]} of {pids.Length} near {pos}");
+                    }
+                    File.WriteAllText(Path.Combine(Path.GetTempPath(), "fakepeer-cmd.txt"), sb.ToString());
+                    break;
+                }
+                case "pid":
+                {
+                    int pid = int.Parse(a[1]);
+                    foreach (var m in UnityEngine.Object.FindObjectsByType<CarrotManagerBurst>(FindObjectsSortMode.None))
+                    {
+                        var id = WorldSaveId.For(m.Terrain);
+                        bool collected = m._collectedCarrots.Contains(pid);
+                        bool saved = m._savedDugUpCarrots.ContainsKey(pid);
+                        bool restored = m._restoredDugUpCarrots.Contains(pid);
+                        string where = "";
+                        foreach (var kv in m._chunks)
+                        {
+                            var pids = Sync.CarrotSync.ReadIntList(kv.Value, "PersistentId");
+                            int i = Array.IndexOf(pids, pid);
+                            for (int j = 0; j < pids.Length; j++)
+                                if (pids[j] == pid)
+                                {
+                                    var pose = Sync.LooseCarrots.Pose(kv.Value, j, pid);
+                                    where += $" | chunk {kv.Key} idx {j}/{pids.Length} settled={kv.Value._settledSlots.ContainsKey(j)} pos={pose.Item3} scale={pose.Item5} rot={pose.Item4}";
+                                }
+                        }
+                        if (collected || saved || where.Length > 0)
+                            Plugin.Log.LogInfo($"[dev] pid {pid} in {id}: collected={collected} saved={saved} restored={restored}{where}");
+                    }
+                    break;
+                }
+                case "mark":
+                {
+                    var ci = System.Globalization.CultureInfo.InvariantCulture;
+                    var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    UnityEngine.Object.Destroy(go.GetComponent<Collider>());
+                    go.transform.position = new Vector3(float.Parse(a[1], ci), float.Parse(a[2], ci), float.Parse(a[3], ci));
+                    go.transform.localScale = Vector3.one * 0.3f;
+                    UnityEngine.Object.Destroy(go, 30f);
+                    break;
+                }
+                case "inject": Sync.WorldState.DebugInject(a[1], a[2]); break;
+                case "applytest":
+                {
+                    var picks = Sync.WorldState.DebugInjectLocked();
+                    Plugin.Log.LogInfo($"[dev] injected {picks.Count}: {string.Join(" ", picks)}");
+                    _verify = picks;
+                    _verifyAt = Time.unscaledTime + 4f;
                     break;
                 }
                 case "coins":

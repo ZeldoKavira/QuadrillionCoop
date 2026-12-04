@@ -95,7 +95,7 @@ namespace QCoop.UI
                 GUI.Label(new Rect(x + 10, y, w - 20, 22), s.Status);
                 y += 22;
                 if (Sync.Coop.PhaseText.Length > 0) { GUI.Label(new Rect(x + 10, y, w - 20, 22), Sync.Coop.PhaseText); y += 22; }
-                GUI.Label(new Rect(x + 10, y, w - 20, 22), $"carrots sent {Sync.CarrotSync.Sent}, received {Sync.CarrotSync.Received}");
+                GUI.Label(new Rect(x + 10, y, w - 20, 22), $"carrots {Sync.CarrotSync.Sent}/{Sync.CarrotSync.Received}  loose {Sync.LooseCarrots.Sent}/{Sync.LooseCarrots.Applied}  world {Sync.WorldState.Sent}/{Sync.WorldState.Applied}  (sent/received)");
                 y += 26;
                 GUI.Label(new Rect(x + 20, y, w - 30, 22), $"{s.LocalName} (you, player {s.LocalId})");
                 y += 22;

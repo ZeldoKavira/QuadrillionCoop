@@ -3,18 +3,22 @@
 LAN co-op for **Quadrillion Carrots** (Steam 5152560). One player hosts; their world is the shared one. Others on the
 same network join and play in a copy of it.
 
-## What's synced (0.1.0)
+## What's synced (0.2.0)
 
 | Thing | How |
 | --- | --- |
 | Players | Everyone sees everyone else as a coloured figure with a name tag (pose sent 20x/s, interpolated). |
 | World on join | The host saves and sends `World.bin`; the joiner's own save is backed up and the host's world is loaded. |
 | Fields | A carrot pulled out of the ground on any machine disappears from the ground everywhere (by persistent id). |
+| Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. |
+| Replant lever | Pulling it replants lost carrots for everyone. |
+| Field totals | Carrots sold per field (progress bars, field completion and its rewards) add up across players. |
 | Coins | One shared wallet owned by the host. Earning or spending anywhere changes it for everyone. |
-| Robots | Run on the host only (paused on clients), so their harvest and sales aren't doubled. |
+| Upgrades & tools | Buying an upgrade level or unlocking a tool gives it to everyone. |
+| World unlocks | Zones, gates, doors, chests, coin piles, sell points, purchasables, teleports and their stones, safes, field keys, shatterable targets, collectables, elevators and hatches, great gates. |
+| Robots | Work on the host only (their harvest and sales sync like a player's); clients see them move where the host's are. Buying a robot buys it for everyone. |
 
-Not synced yet: upgrades/tools (each player keeps their own), zone/gate/door unlocks, chests, robot positions on
-clients, carrots regrowing (replant), loose carrots lying on the ground, field "sold" totals.
+Not synced: creatures (mandragoras, explosive carrots), carrot boxes, energy balls, pullable props, cats, fountains.
 
 ## Playing
 
@@ -60,6 +64,13 @@ The game is Unity **6000.6.7 IL2CPP**, metadata **v108**. Stock BepInEx can't lo
 
 Dev commands: write lines into `BepInEx\config\qcoop-cmd.txt` (`continue`, `menu`, `host`, `join <ip>`, `leave`,
 `status`, `coins`, `dig [r]`, `chunkpids [dist]`, `look <yaw> [pitch]`, `lobby`).
+
+World sync (`Sync/WorldState.cs`): every 2 s the world is captured into a key -> value map using the game's own save
+code (`WorldService.CaptureGameplaySave` + each object's `OnBeforeWorldSave`, into a throwaway `WorldSave`) plus live
+reads (tools, upgrade levels, robot purchases, field `Collected`). Changed keys are sent; receivers apply them the way a
+save load would (`OnWorldLoaded` with a one-key save, `RestoreOpen`, `UnlockInstantly`, `Upgrade.Unlock`, `Field.AddCollect`...).
+Loose carrots (`Sync/LooseCarrots.cs`): a chunk's `_settledSlots` are its loose carrots; a sliced sweep diffs them; remote
+ones are created like save-restored dug-up carrots (non-instanced, so they drop and settle physically).
 
 Game facts: carrots live in `CarrotManagerBurst` chunks (`NativeList` columns, stable `PersistentId`); every planted
 carrot leaving the ground goes through `SaveDugUpCarrot(persistentId, fieldId)` (collected bitset + field Pulled).
