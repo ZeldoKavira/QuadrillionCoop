@@ -183,6 +183,7 @@ namespace QCoop.Dev
                     UnityEngine.Object.Destroy(go, 30f);
                     break;
                 }
+                case "updatecheck": HotReloader.Hooks.State["qcoop.checkUpdate"] = "1"; break;
                 case "boxes": Plugin.Log.LogInfo($"[dev] boxes {Sync.BoxSync.Debug()} sent={Sync.BoxSync.Sent} applied={Sync.BoxSync.Applied}"); break;
                 case "inject": Sync.WorldState.DebugInject(a[1], a[2]); break;
                 case "applytest":
