@@ -18,7 +18,7 @@ namespace HotReloader
     // (Assembly.Load(byte[]) gives every version its own load context, so same-named versions don't clash) and its
     // BasePlugin is constructed and Load()ed just as the chainloader would. Old assemblies stay in memory - CoreCLR
     // can't unload them from there - so a plugin must undo its Harmony patches and game changes in Unload().
-    [BepInPlugin(GUID, "Hot Reloader", "1.0.0")]
+    [BepInPlugin(GUID, "Hot Reloader", "1.1.0")]
     public class HotReloaderPlugin : BasePlugin
     {
         public const string GUID = "zeldo.hotreloader";

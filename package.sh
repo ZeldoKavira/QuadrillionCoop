@@ -18,9 +18,13 @@ cp QCoop/bin/Release/QCoop.dll QCoop/bin/Release/QCoop.pdb HotReloader/bin/Relea
 python - "$GAME" "$VERSION" <<'PY'
 import hashlib, json, os, sys, zipfile
 game, version = sys.argv[1], sys.argv[2]
-files = [("QCoop.pdb", "scripts"), ("QCoop.dll", "scripts"), ("HotReloader.dll", "plugins"), ("QCoopUpdater.dll", "plugins")]
+import re
+def proj_version(proj): return re.search(r"<Version>([^<]+)</Version>", open(f"{proj}/{proj}.csproj").read()).group(1)
+files = [("QCoop.pdb", "scripts", version), ("QCoop.dll", "scripts", version),
+         ("HotReloader.dll", "plugins", proj_version("HotReloader")), ("QCoopUpdater.dll", "plugins", proj_version("QCoopUpdater"))]
 manifest = {"version": version, "files": [
-    {"name": n, "target": t, "sha256": hashlib.sha256(open(os.path.join("dist", n), "rb").read()).hexdigest()} for n, t in files]}
+    {"name": n, "target": t, "version": v, "sha256": hashlib.sha256(open(os.path.join("dist", n), "rb").read()).hexdigest()}
+    for n, t, v in files]}
 json.dump(manifest, open("dist/manifest.json", "w"), indent=2)
 
 cfg = open(os.path.join(game, "BepInEx/config/BepInEx.cfg"), encoding="utf-8").read()
@@ -42,7 +46,7 @@ with zipfile.ZipFile("dist/QCoop-full.zip", "w", zipfile.ZIP_DEFLATED) as z:
                     z.write(full, os.path.relpath(full, game).replace("\\", "/"))
         else:
             z.write(p, item)
-    for n, t in files: z.write(os.path.join("dist", n), f"BepInEx/{t}/{n}")
+    for n, t, _ in files: z.write(os.path.join("dist", n), f"BepInEx/{t}/{n}")
     z.writestr("BepInEx/config/BepInEx.cfg", cfg)
 print("dist:", ", ".join(f"{f} {os.path.getsize('dist/' + f) // 1024} KB" for f in sorted(os.listdir("dist"))))
 PY

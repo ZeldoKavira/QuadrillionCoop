@@ -18,9 +18,10 @@ namespace QCoopUpdater
     // the latest release. Each release carries manifest.json: { "version": "x.y.z", "files": [ { "name", "sha256",
     // "target" } ] }. "scripts" files (QCoop.dll/.pdb) go to BepInEx/scripts, where HotReloader swaps them in while the
     // game runs; that waits until no co-op session has other players in it (the mod sets State["qcoop.busy"]).
-    // "plugins" files (this updater, HotReloader) can't be replaced while loaded: the old file is renamed to .old and
-    // the new one takes effect at the next start. Every download is checked against its SHA-256 before it is used.
-    [BepInPlugin(GUID, "QCoop Updater", "1.0.0")]
+    // "plugins" files (this updater, HotReloader) are only replaced when the manifest's "version" for them is newer
+    // than the installed file; they can't be swapped while loaded, so the old file is renamed to .old and the new one
+    // takes effect at the next start. Every download is checked against its SHA-256 before it is used.
+    [BepInPlugin(GUID, "QCoop Updater", "1.1.0")]
     [BepInDependency(HotReloader.HotReloaderPlugin.GUID)]
     public class UpdaterPlugin : BasePlugin
     {
@@ -107,6 +108,7 @@ namespace QCoopUpdater
                 string name = f.GetProperty("name").GetString(), target = f.GetProperty("target").GetString();
                 string sha = f.GetProperty("sha256").GetString();
                 if (name.Contains('/') || name.Contains('\\') || name.Contains("..")) throw new Exception($"bad file name {name}");
+                if (target == "plugins" && !PluginIsOlder(name, f)) continue;
                 var url = Asset(name) ?? throw new Exception($"release is missing {name}");
                 var data = http.GetByteArrayAsync(url).Result;
                 var got = Convert.ToHexString(SHA256.HashData(data));
@@ -120,7 +122,6 @@ namespace QCoopUpdater
             {
                 if (target != "plugins") continue;
                 var path = Path.Combine(Paths.PluginPath, name);
-                if (File.Exists(path) && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))) == Convert.ToHexString(SHA256.HashData(data))) continue;
                 if (File.Exists(path))
                 {
                     var old = path + ".old";
@@ -150,6 +151,15 @@ namespace QCoopUpdater
                 File.Move(tmp, path, true);
             }
             Status($"updated to {latest}" + (restart ? " (some parts finish at the next game start)" : ""));
+        }
+
+        // Replace a plugin only when the release says it has a newer version of it.
+        private static bool PluginIsOlder(string name, JsonElement entry)
+        {
+            if (!entry.TryGetProperty("version", out var v) || !Version.TryParse(v.GetString(), out var remote)) return false;
+            var path = Path.Combine(Paths.PluginPath, name);
+            if (!File.Exists(path)) return true;
+            return !Version.TryParse(FileVersionInfo.GetVersionInfo(path).FileVersion, out var local) || remote > local;
         }
 
         private static void CleanupOld(string dir)
