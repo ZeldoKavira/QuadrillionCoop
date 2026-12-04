@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>QCoop</AssemblyName>
+    <Product>Quadrillion Co-op</Product>
+    <Version>0.1.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>CS0626;CS0649;CS8632</NoWarn>
+    <!-- BepInEx core + the interop assemblies BepInEx generated on first launch; copy with ./refs.sh -->
+    <RefsDir>$(MSBuildThisFileDirectory)..\refs</RefsDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(RefsDir)\core\*.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(RefsDir)\interop\*.dll">
+      <Private>false</Private>
+    </Reference>
+    <ProjectReference Include="..\HotReloader\HotReloader.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

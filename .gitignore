@@ -1,0 +1,9 @@
+bin/
+obj/
+refs/
+decomp/
+tools/il2cppinterop-src/
+tools/cpp2il-src/
+*.user
+save-backup/
+dist/

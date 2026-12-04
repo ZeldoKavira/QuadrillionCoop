@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using QCoop.Net;
+using QuadrillionCarrots;
+using UnityEngine;
+
+namespace QCoop.Sync
+{
+    // Ties gameplay sync to the session: world transfer on join, then carrots + wallet while everyone is in the world.
+    //
+    // Join flow (client): Welcome -> host saves and sends World.bin -> we go to the main menu (the game saves our own
+    // world on the way out), back up our World.bin (SaveGuard), write the host's, load it -> Ready. Leaving: main menu,
+    // then our own World.bin comes back.
+    internal static class Coop
+    {
+        private enum Phase { Idle, WaitSnapshot, ToMenu, Loading, Ready, Restoring }
+
+        private static Session _session;
+        private static Phase _phase;
+        private static byte[] _snapshot;
+        private static float _phaseTime;
+        private static readonly WalletSync Wallet = new WalletSync();
+
+        // host: snapshot in progress
+        private static readonly HashSet<byte> _snapshotFor = new HashSet<byte>();
+        private static float _snapshotStarted = -1f;
+        private static DateTime _snapshotMtime;
+
+        public static bool IsClient => _session != null && _session.Role == Session.Mode.Client;
+        public static bool Syncing => _session != null && (_session.Role == Session.Mode.Host ? WorldLoaded : _phase == Phase.Ready);
+        public static bool WorldLoaded => Game.World != null && Game.World.IsLoaded;
+        public static string PhaseText => _session == null ? (_phase == Phase.Restoring ? "restoring your save" : "") : _phase switch
+        {
+            Phase.WaitSnapshot => "waiting for the host's world...",
+            Phase.ToMenu => "leaving your world...",
+            Phase.Loading => "loading the host's world...",
+            Phase.Ready => "in the host's world",
+            _ => "",
+        };
+
+        public static void Init()
+        {
+            // The game closed during a co-op session last time: our own save is in the backup.
+            if (SaveGuard.Active) SetPhase(Phase.Restoring);
+        }
+
+        public static void Attach(Session s)
+        {
+            _session = s;
+            CarrotSync.Reset();
+            Wallet.Reset();
+            _snapshotFor.Clear();
+            _snapshotStarted = -1f;
+            SetPhase(s.Role == Session.Mode.Client ? Phase.WaitSnapshot : Phase.Idle);
+            s.GameMessageReceived += OnGame;
+            s.PlayerJoined += (id, name) => { if (s.Role == Session.Mode.Host) _snapshotFor.Add(id); };
+            s.Ended += _ =>
+            {
+                _session = null;
+                CarrotSync.Reset();
+                if (s.Role == Session.Mode.Client && SaveGuard.Active) SetPhase(Phase.Restoring);
+                else SetPhase(Phase.Idle);
+            };
+        }
+
+        private static void SetPhase(Phase p)
+        {
+            _phase = p;
+            _phaseTime = Time.unscaledTime;
+        }
+
+        private static void OnGame(byte from, BinaryReader r)
+        {
+            var kind = (GameKind)r.ReadByte();
+            switch (kind)
+            {
+                case GameKind.Snapshot when IsClient:
+                    _snapshot = r.ReadBytes(r.ReadInt32());
+                    Plugin.Log.LogInfo($"Got the host's world ({_snapshot.Length / 1024} KB)");
+                    if (_phase == Phase.WaitSnapshot) SetPhase(Phase.ToMenu);
+                    break;
+                case GameKind.Carrots:
+                    CarrotSync.Receive(r);
+                    break;
+                case GameKind.CoinDelta when !IsClient:
+                    if (WorldLoaded) Wallet.OnDelta(from, r);
+                    break;
+                case GameKind.Balance when IsClient:
+                    if (_phase == Phase.Ready) Wallet.OnBalance(_session.LocalId, r);
+                    break;
+                case GameKind.Ready when !IsClient:
+                    Plugin.Log.LogInfo($"Player {from} is in the world");
+                    break;
+            }
+        }
+
+        public static void Tick()
+        {
+            var s = _session;
+            if (_phase == Phase.Restoring) { TickRestore(); return; }
+            if (s == null || !s.Connected) return;
+
+            if (s.Role == Session.Mode.Host)
+            {
+                if (!WorldLoaded) { s.End("Host left the world"); return; }
+                TickHostSnapshot(s);
+            }
+            else TickClientJoin(s);
+
+            if (Syncing)
+            {
+                CarrotSync.ApplyIncoming();
+                CarrotSync.Flush(s);
+                Wallet.Tick(s);
+            }
+        }
+
+        // ---- host ----
+
+        private static void TickHostSnapshot(Session s)
+        {
+            if (_snapshotFor.Count == 0) return;
+            var file = SaveGuard.WorldFile;
+            if (_snapshotStarted < 0f)
+            {
+                _snapshotMtime = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
+                _snapshotStarted = Time.unscaledTime;
+                Game.World.SaveAsync(Il2CppSystem.Threading.CancellationToken.None);
+                return;
+            }
+            bool written = File.Exists(file) && File.GetLastWriteTimeUtc(file) > _snapshotMtime
+                           && (DateTime.UtcNow - File.GetLastWriteTimeUtc(file)).TotalSeconds > 0.5;
+            bool timedOut = Time.unscaledTime - _snapshotStarted > 8f;
+            if (!written && !timedOut) return;
+            if (!written) Plugin.Log.LogWarning("World save didn't finish in time; sending the last saved world");
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(file); }
+            catch (IOException e) { Plugin.Log.LogWarning($"Can't read world yet: {e.Message}"); return; }
+            foreach (var id in _snapshotFor)
+            {
+                s.SendGameTo(id, w => { w.Write((byte)GameKind.Snapshot); w.Write(bytes.Length); w.Write(bytes); });
+                Plugin.Log.LogInfo($"Sent world ({bytes.Length / 1024} KB) to player {id}");
+            }
+            _snapshotFor.Clear();
+            _snapshotStarted = -1f;
+        }
+
+        // ---- client ----
+
+        private static void TickClientJoin(Session s)
+        {
+            float t = Time.unscaledTime - _phaseTime;
+            switch (_phase)
+            {
+                case Phase.ToMenu:
+                    if (WorldLoaded || Game.World.IsLoading)
+                    {
+                        if (t < 0.1f) Game.State.LoadMenu(false);
+                        else if (t > 30f) { s.End("Couldn't leave your world"); }
+                        return;
+                    }
+                    if (t < 2f) return;     // let the exit save finish
+                    try
+                    {
+                        SaveGuard.BackupOwnWorld();
+                        SaveGuard.WriteHostWorld(_snapshot);
+                    }
+                    catch (Exception e)
+                    {
+                        Plugin.Log.LogError($"Couldn't swap in the host's world: {e}");
+                        s.End("Couldn't load the host's world (your save is untouched)");
+                        return;
+                    }
+                    _snapshot = null;
+                    Game.State.LoadGameplay(false, WorldLoadMode.Default);
+                    SetPhase(Phase.Loading);
+                    break;
+                case Phase.Loading:
+                    if (WorldLoaded && !Game.World.IsLoading)
+                    {
+                        SetPhase(Phase.Ready);
+                        Wallet.Reset();
+                        s.SendGame(w => w.Write((byte)GameKind.Ready));
+                        Plugin.Log.LogInfo("In the host's world");
+                    }
+                    else if (t > 90f) s.End("Loading the host's world took too long");
+                    break;
+                case Phase.Ready:
+                    if (!WorldLoaded && t > 2f) s.End("You left the world");
+                    break;
+            }
+        }
+
+        // Back to our own save: leave the host's world first so its exit save can't land on top of the restore.
+        private static void TickRestore()
+        {
+            float t = Time.unscaledTime - _phaseTime;
+            if (Game.World == null || Game.State == null) return;   // game still starting
+            if (WorldLoaded || Game.World.IsLoading)
+            {
+                if (t < 0.1f || (t > 5f && (int)t % 10 == 0 && Time.frameCount % 60 == 0)) Game.State.LoadMenu(false);
+                return;
+            }
+            if (t < 2f) return;
+            try { SaveGuard.RestoreOwnWorld(); }
+            catch (Exception e) { Plugin.Log.LogError($"Restoring your save failed (backup is in Game/qcoop-backup): {e}"); }
+            SetPhase(Phase.Idle);
+        }
+
+        public static void Dispose()
+        {
+            _session = null;
+            CarrotSync.Reset();
+        }
+    }
+}

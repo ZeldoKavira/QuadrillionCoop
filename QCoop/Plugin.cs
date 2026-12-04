@@ -1,0 +1,147 @@
+using System;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using HarmonyLib;
+using QCoop.Net;
+using QCoop.Players;
+using QCoop.UI;
+using UnityEngine.InputSystem;
+
+namespace QCoop
+{
+    // LAN co-op for Quadrillion Carrots. One player hosts (their world is the shared one), others join over the LAN.
+    // Hot reloadable: lives in BepInEx/scripts, gets its Unity callbacks from HotReloader.Hooks.
+    [BepInPlugin(GUID, NAME, VERSION)]
+    public class Plugin : BasePlugin
+    {
+        public const string GUID = "zeldo.quadrillioncarrots.coop";
+        public const string NAME = "Quadrillion Co-op";
+        public const string VERSION = "0.1.0";
+
+        internal static new ManualLogSource Log;
+        internal static ConfigEntry<string> PlayerName;
+        internal static ConfigEntry<int> Port;
+        internal static ConfigEntry<Key> LobbyKey;
+
+        internal static State S;
+        private Harmony _harmony;
+
+        public override void Load()
+        {
+            Log = base.Log;
+            PlayerName = Config.Bind("General", "PlayerName", "", "Your name in co-op. Empty = your Steam name.");
+            Port = Config.Bind("General", "Port", Protocol.DefaultPort, "TCP port used when hosting (LAN discovery uses the next port, UDP).");
+            LobbyKey = Config.Bind("General", "LobbyKey", Key.F8, "Opens the co-op window.");
+            if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
+
+            S = new State();
+            S.Discovery.StartListening();
+
+            _harmony = new Harmony(GUID);
+            _harmony.PatchAll(typeof(Sync.CarrotSync));
+            _harmony.PatchAll(typeof(Sync.HostOnly));
+            Sync.Coop.Init();
+            HotReloader.Hooks.Update += OnUpdate;
+            HotReloader.Hooks.LateUpdate += OnLateUpdate;
+            HotReloader.Hooks.OnGUI += OnGUI;
+            Log.LogInfo($"{NAME} {VERSION} loaded ({System.Linq.Enumerable.Count(_harmony.GetPatchedMethods())} patches). Press {LobbyKey.Value} in game for the co-op window.");
+        }
+
+        public override bool Unload()
+        {
+            HotReloader.Hooks.Update -= OnUpdate;
+            HotReloader.Hooks.LateUpdate -= OnLateUpdate;
+            HotReloader.Hooks.OnGUI -= OnGUI;
+            _harmony?.UnpatchSelf();
+            S?.Dispose();
+            S = null;
+            return true;
+        }
+
+        private static void OnUpdate()
+        {
+            var kb = Keyboard.current;
+            if (kb != null && kb[LobbyKey.Value].wasPressedThisFrame) S.Lobby.Toggle();
+            UI.TextBox.Tick();
+            S.Tick();
+            Dev.DevCommands.Tick(S);
+        }
+
+        private static void OnLateUpdate() => S.Lobby.LateUpdate();
+
+        private static void OnGUI()
+        {
+            S.Avatars.OnGUI();
+            S.Lobby.OnGUI(S);
+        }
+
+        private static string SteamName()
+        {
+            try { return Steamworks.SteamFriends.GetPersonaName(); }
+            catch (Exception) { return null; }
+        }
+
+        // Everything a hot reload must tear down.
+        internal sealed class State : IDisposable
+        {
+            public Session Session;
+            public readonly Discovery Discovery = new Discovery();
+            public readonly Avatars Avatars = new Avatars();
+            public readonly Lobby Lobby = new Lobby();
+            public string LastStatus = "";
+
+            public void Host()
+            {
+                if (!Sync.Coop.WorldLoaded) { LastStatus = "Load your world first, then host."; return; }
+                try { Attach(Session.StartHost(PlayerName.Value, Port.Value)); }
+                catch (Exception e) { LastStatus = "Can't host: " + e.Message; Log.LogError(LastStatus); }
+            }
+
+            public void Join(string host, int port) => Attach(Session.Join(PlayerName.Value, host, port));
+
+            private void Attach(Session s)
+            {
+                Session = s;
+                s.PlayerJoined += (id, name) => { Avatars.OnJoined(id, name); Lobby.AddLine($"* {name} joined"); };
+                s.PlayerLeft += id => { Lobby.AddLine($"* {NameOf(id)} left"); Avatars.OnLeft(id); };
+                s.PlayerStateReceived += Avatars.OnState;
+                Sync.Coop.Attach(s);
+                s.ChatReceived += (id, text) => Lobby.AddLine($"{NameOf(id)}: {text}");
+                s.Ended += reason =>
+                {
+                    LastStatus = reason;
+                    Lobby.AddLine($"* {reason}");
+                    Avatars.Clear();
+                    Session = null;
+                };
+                LastStatus = s.Status;
+            }
+
+            public void Leave(string reason) => Session?.End(reason);
+
+            private string NameOf(byte id) => Session != null && Session.Players.TryGetValue(id, out var n) ? n : "Player " + id;
+
+            public void Tick()
+            {
+                var s = Session;
+                if (s == null) { Sync.Coop.Tick(); return; }
+                s.Tick();
+                if (Session == null) return;
+                Sync.Coop.Tick();
+                if (s.Role == Session.Mode.Host) Discovery.Beacon(s.LocalName, Port.Value, s.Players.Count);
+                if (s.Connected) Avatars.Tick(s);
+            }
+
+            public void Dispose()
+            {
+                Session?.End("Mod reloaded");
+                Sync.Coop.Dispose();
+                Avatars.Clear();
+                Discovery.Dispose();
+                if (Lobby.Visible) Lobby.Toggle();
+            }
+        }
+    }
+}

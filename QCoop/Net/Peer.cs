@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.Sockets;
+using System.Threading;
+
+namespace QCoop.Net
+{
+    // One TCP connection. A reader thread turns frames into Packets on the session's inbox; a writer thread drains the
+    // outbox, so the main thread never blocks on the socket. Nothing here touches Unity or il2cpp objects.
+    internal sealed class Peer
+    {
+        public byte Id;                 // player id once welcomed (host's own id is 0)
+        public string Name = "?";
+        public bool Welcomed;
+        public readonly string Address;
+
+        private readonly TcpClient _tcp;
+        private readonly NetworkStream _stream;
+        private readonly BlockingCollection<byte[]> _outbox = new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>());
+        private readonly ConcurrentQueue<Packet> _inbox;
+        private readonly Action<Peer, string> _onClosed;
+        private int _closed;
+
+        public bool Closed => _closed != 0;
+
+        public Peer(TcpClient tcp, ConcurrentQueue<Packet> inbox, Action<Peer, string> onClosed)
+        {
+            _tcp = tcp;
+            _tcp.NoDelay = true;
+            _stream = tcp.GetStream();
+            _inbox = inbox;
+            _onClosed = onClosed;
+            Address = tcp.Client.RemoteEndPoint?.ToString() ?? "?";
+            new Thread(ReadLoop) { IsBackground = true, Name = "QCoop read " + Address }.Start();
+            new Thread(WriteLoop) { IsBackground = true, Name = "QCoop write " + Address }.Start();
+        }
+
+        public void Send(byte[] payload)
+        {
+            if (Closed) return;
+            try { _outbox.Add(payload); } catch (InvalidOperationException) { }
+        }
+
+        private void ReadLoop()
+        {
+            var header = new byte[4];
+            try
+            {
+                while (!Closed)
+                {
+                    ReadExactly(header, 4);
+                    int len = BitConverter.ToInt32(header, 0);
+                    if (len <= 0 || len > Protocol.MaxFrame) throw new IOException($"bad frame length {len}");
+                    var data = new byte[len];
+                    ReadExactly(data, len);
+                    _inbox.Enqueue(new Packet(this, data));
+                }
+            }
+            catch (Exception e) { Close(e is IOException || e is ObjectDisposedException || e is SocketException ? "connection lost" : e.Message); }
+        }
+
+        private void ReadExactly(byte[] buf, int count)
+        {
+            int got = 0;
+            while (got < count)
+            {
+                int n = _stream.Read(buf, got, count - got);
+                if (n <= 0) throw new IOException("closed by remote");
+                got += n;
+            }
+        }
+
+        private void WriteLoop()
+        {
+            try
+            {
+                foreach (var payload in _outbox.GetConsumingEnumerable())
+                {
+                    _stream.Write(BitConverter.GetBytes(payload.Length), 0, 4);
+                    _stream.Write(payload, 0, payload.Length);
+                }
+            }
+            catch (Exception) { Close("connection lost"); }
+        }
+
+        public void Close(string reason)
+        {
+            if (Interlocked.Exchange(ref _closed, 1) != 0) return;
+            try { _outbox.CompleteAdding(); } catch { }
+            // Let the writer flush a final message (e.g. Reject) before the socket goes.
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Thread.Sleep(200);
+                try { _tcp.Close(); } catch { }
+            });
+            _onClosed?.Invoke(this, reason);
+        }
+    }
+}
