@@ -21,7 +21,7 @@ namespace QCoopUpdater
     // "plugins" files (this updater, HotReloader) are only replaced when the manifest's "version" for them is newer
     // than the installed file; they can't be swapped while loaded, so the old file is renamed to .old and the new one
     // takes effect at the next start. Every download is checked against its SHA-256 before it is used.
-    [BepInPlugin(GUID, "QCoop Updater", "1.1.0")]
+    [BepInPlugin(GUID, "QCoop Updater", "1.2.0")]
     [BepInDependency(HotReloader.HotReloaderPlugin.GUID)]
     public class UpdaterPlugin : BasePlugin
     {
@@ -122,14 +122,23 @@ namespace QCoopUpdater
             {
                 if (target != "plugins") continue;
                 var path = Path.Combine(Paths.PluginPath, name);
-                if (File.Exists(path))
+                try
                 {
-                    var old = path + ".old";
-                    if (File.Exists(old)) File.Delete(old);
-                    File.Move(path, old);
+                    if (File.Exists(path))
+                    {
+                        // A loaded plugin can be renamed but not overwritten. An earlier .old may still be loaded too.
+                        var old = path + ".old";
+                        for (int n = 1; File.Exists(old); n++)
+                        {
+                            try { File.Delete(old); }
+                            catch (Exception) { old = path + ".old" + n; }
+                        }
+                        File.Move(path, old);
+                    }
+                    File.WriteAllBytes(path, data);
+                    restart = true;
                 }
-                File.WriteAllBytes(path, data);
-                restart = true;
+                catch (Exception e) { L.LogWarning($"{name} not updated: {e.Message}"); }
             }
 
             // Scripts: hot reload, but not in the middle of a game with someone.
@@ -164,8 +173,10 @@ namespace QCoopUpdater
 
         private static void CleanupOld(string dir)
         {
-            try { foreach (var f in Directory.GetFiles(dir, "*.old")) File.Delete(f); }
-            catch (Exception) { }
+            foreach (var f in Directory.GetFiles(dir, "*.old*"))
+            {
+                try { File.Delete(f); } catch (Exception) { }
+            }
         }
     }
 }
