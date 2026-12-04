@@ -78,6 +78,7 @@ namespace QCoop.Sync
             LooseCarrots.Reset();
             BoxSync.Reset();
             BuffSync.Reset();
+            CarrotHealthSync.Reset();
         }
 
         private static void SetPhase(Phase p)
@@ -123,6 +124,9 @@ namespace QCoop.Sync
                 case GameKind.Buff:
                     BuffSync.Receive(from, r);
                     break;
+                case GameKind.CarrotHealth:
+                    CarrotHealthSync.Receive(r);
+                    break;
                 case GameKind.Ready when !IsClient:
                     Plugin.Log.LogInfo($"Player {from} is in the world");
                     if (WorldLoaded) BoxSync.SendListTo(_session, from);
@@ -153,6 +157,7 @@ namespace QCoop.Sync
             {
                 // Each part on its own: if a game update breaks one, the others keep working.
                 Step("carrots", () => { CarrotSync.ApplyIncoming(); CarrotSync.Flush(s); });
+                Step("carrot damage", () => CarrotHealthSync.Tick(s));
                 Step("loose carrots", () => { LooseCarrots.ApplyIncoming(); LooseCarrots.Tick(s); });
                 Step("wallet", () => Wallet.Tick(s));
                 Step("world", () => WorldState.Tick(s));

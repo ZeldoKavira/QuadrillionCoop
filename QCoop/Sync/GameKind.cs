@@ -14,5 +14,6 @@ namespace QCoop.Sync
         Replant = 9,        // any: someone pulled a replant lever
         Boxes = 10,         // any: byte op + payload, see BoxSync
         Buff = 11,          // any: int BonusType, float value, float duration - a fountain drink
+        CarrotHealth = 12,  // any: string managerId, int n, n x (int chunkX, int chunkY, int persistentId, float health)
     }
 }

@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.9";
+        public const string VERSION = "0.3.10";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -47,7 +47,7 @@ namespace QCoop
 
             _harmony = new Harmony(GUID);
             // One group failing (e.g. after a game update) must not stop the others or the mod.
-            foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync) })
+            foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync), typeof(Sync.CarrotHealthSync) })
             {
                 try { _harmony.PatchAll(t); }
                 catch (Exception e) { Log.LogError($"Patching {t.Name} failed, that part won't sync: {e.Message}"); }
