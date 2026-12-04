@@ -32,7 +32,9 @@ namespace QCoop.UI
             if (!HotReloader.Hooks.State.TryGetValue("qcoop.update", out var u) || u == _lastUpdate) return;
             bool first = _lastUpdate == null;
             _lastUpdate = u;
-            if (first || u == "checking...") return;
+            // Right after a hot reload the new copy of the mod sees the updater's "updated to ..." first: show that.
+            if (first && !u.StartsWith("updated to")) return;
+            if (u == "checking...") return;
             if (u.StartsWith("up to date") && Time.unscaledTime > _askedUntil) return;
             _askedUntil = 0f;
             Show("Co-op mod: " + u, u.StartsWith("downloading") ? 10f : 6f);

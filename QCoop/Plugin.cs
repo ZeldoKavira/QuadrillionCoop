@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.5";
+        public const string VERSION = "0.3.6";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
