@@ -155,7 +155,6 @@ namespace QCoop.Dev
                         var id = WorldSaveId.For(m.Terrain);
                         bool collected = m._collectedCarrots.Contains(pid);
                         bool saved = m._savedDugUpCarrots.ContainsKey(pid);
-                        bool restored = m._restoredDugUpCarrots.Contains(pid);
                         string where = "";
                         foreach (var kv in m._chunks)
                         {
@@ -169,7 +168,7 @@ namespace QCoop.Dev
                                 }
                         }
                         if (collected || saved || where.Length > 0)
-                            Plugin.Log.LogInfo($"[dev] pid {pid} in {id}: collected={collected} saved={saved} restored={restored}{where}");
+                            Plugin.Log.LogInfo($"[dev] pid {pid} in {id}: collected={collected} saved={saved}{where}");
                     }
                     break;
                 }

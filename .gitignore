@@ -8,3 +8,4 @@ tools/cpp2il-src/
 save-backup/
 dist/
 tools/Cpp2IL.exe
+/decomp-*/

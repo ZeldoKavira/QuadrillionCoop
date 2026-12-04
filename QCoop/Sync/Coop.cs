@@ -136,15 +136,26 @@ namespace QCoop.Sync
 
             if (Syncing)
             {
-                CarrotSync.ApplyIncoming();
-                CarrotSync.Flush(s);
-                LooseCarrots.ApplyIncoming();
-                LooseCarrots.Tick(s);
-                Wallet.Tick(s);
-                WorldState.Tick(s);
-                BoxSync.Tick(s);
-                if (s.Role == Session.Mode.Host) RobotSync.HostTick(s);
-                else RobotSync.ClientTick();
+                // Each part on its own: if a game update breaks one, the others keep working.
+                Step("carrots", () => { CarrotSync.ApplyIncoming(); CarrotSync.Flush(s); });
+                Step("loose carrots", () => { LooseCarrots.ApplyIncoming(); LooseCarrots.Tick(s); });
+                Step("wallet", () => Wallet.Tick(s));
+                Step("world", () => WorldState.Tick(s));
+                Step("boxes", () => BoxSync.Tick(s));
+                Step("robots", () => { if (s.Role == Session.Mode.Host) RobotSync.HostTick(s); else RobotSync.ClientTick(); });
+            }
+        }
+
+        private static readonly Dictionary<string, float> _stepErrorAt = new Dictionary<string, float>();
+
+        private static void Step(string name, Action step)
+        {
+            try { step(); }
+            catch (Exception e)
+            {
+                if (_stepErrorAt.TryGetValue(name, out var at) && Time.unscaledTime - at < 10f) return;
+                _stepErrorAt[name] = Time.unscaledTime;
+                Plugin.Log.LogError($"{name} sync failed: {e}");
             }
         }
 

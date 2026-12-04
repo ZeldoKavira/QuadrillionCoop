@@ -15,9 +15,11 @@ namespace QCoop.Sync
     // chunk and compare with last time (same chunk object only, so streaming in/out isn't mistaken for anything):
     // new ones are sent with their pose, vanished ones (picked up) as removals.
     //
-    // A remote loose carrot is created the way the game restores dug-up carrots from a save: a DugUpCarrotSave in the
-    // manager's _savedDugUpCarrots + _savedDugUpCarrotsByChunk, then RestoreDugUpCarrots(chunk) - or later, when the
-    // chunk streams in. A remote pickup removes it from the chunk and calls ForgetDugUpCarrot.
+    // A remote loose carrot is created the way the game restores loose carrots from a save:
+    // CarrotManagerBurst.RestoreLooseCarrot(DugUpCarrotSave, persistentId), non-instanced so it spawns as a physics
+    // carrot that drops and settles into a loose chunk (game build 27154519+; before that, chunks streamed and this went
+    // through _savedDugUpCarrotsByChunk + RestoreDugUpCarrots). A remote pickup removes it from its chunk and calls
+    // ForgetDugUpCarrot.
     [HarmonyPatch]
     internal static class LooseCarrots
     {
@@ -233,77 +235,70 @@ namespace QCoop.Sync
             foreach (var a in _adds) CarrotSync.Enqueue(a.mgr, a.pid, a.field);
             CarrotSync.ApplyIncoming();
 
-            var touched = new HashSet<(CarrotManagerBurst, Vector2Int)>();
-            foreach (var (mgr, pid, field, pos, rot, scale) in _adds)
+            try
             {
-                if (!managers.TryGetValue(mgr, out var m)) continue;
-                try
+                foreach (var (mgr, pid, field, pos, rot, scale) in _adds)
                 {
-                    // Upsert: if we have this carrot lying somewhere already, it moves to the sender's position.
-                    RemoveLoose(m, mgr, pid);
-                    // Not instanced: the restore spawns a physics carrot that drops and settles like any dug-up one
-                    // (instanced adds at runtime land in the chunk but aren't drawn until it rebuilds).
-                    var save = new DugUpCarrotSave(pid, field, pos, rot, scale, false);
-                    _expected.Add(pid);
-                    m._savedDugUpCarrots[pid] = save;
-                    var coord = m.WorldToChunk(pos);
-                    if (!m._savedDugUpCarrotsByChunk.TryGetValue(coord, out var list) || list == null)
+                    if (!managers.TryGetValue(mgr, out var m)) continue;
+                    try
                     {
-                        list = new Il2CppSystem.Collections.Generic.List<DugUpCarrotSave>();
-                        m._savedDugUpCarrotsByChunk[coord] = list;
+                        // Upsert: if we have this carrot lying somewhere already, it moves to the sender's position.
+                        RemoveLoose(m, mgr, pid);
+                        // Not instanced: a physics carrot that drops and settles like any dug-up one (instanced adds at
+                        // runtime land in a chunk but aren't drawn until it rebuilds).
+                        var save = new DugUpCarrotSave(pid, field, pos, rot, scale, false);
+                        _expected.Add(pid);
+                        m.RestoreLooseCarrot(save, pid);
+                        Applied++;
                     }
-                    list.Add(save);
-                    m._restoredDugUpCarrots?.Remove(pid);
-                    touched.Add((m, coord));
-                    Applied++;
+                    catch (Exception e) { Plugin.Log.LogError($"Loose add {pid}: {e.Message}"); }
                 }
-                catch (Exception e) { Plugin.Log.LogError($"Loose add {pid}: {e.Message}"); }
-            }
-            foreach (var (m, coord) in touched)
-            {
-                try
+                foreach (var (mgr, pid) in _removes)
                 {
-                    m.RestoreDugUpCarrots(coord);
-                    // At load time the chunk is rendered afterwards; at runtime it needs telling.
-                    if (m._chunks.TryGetValue(coord, out var chunk) && chunk != null) chunk.RenderCacheDirty = true;
+                    if (!managers.TryGetValue(mgr, out var m)) continue;
+                    try { RemoveLoose(m, mgr, pid); Applied++; }
+                    catch (Exception e) { Plugin.Log.LogError($"Loose remove {pid}: {e.Message}"); }
                 }
-                catch (Exception e) { Plugin.Log.LogError($"RestoreDugUpCarrots: {e.Message}"); }
-                Rebaseline(m, coord);
             }
-            _adds.Clear();
-
-            foreach (var (mgr, pid) in _removes)
+            finally
             {
-                if (!managers.TryGetValue(mgr, out var m)) continue;
-                try { RemoveLoose(m, mgr, pid); Applied++; }
-                catch (Exception e) { Plugin.Log.LogError($"Loose remove {pid}: {e.Message}"); }
+                // Never keep a batch around to fail again next frame.
+                _adds.Clear();
+                _removes.Clear();
             }
-            _removes.Clear();
         }
 
         private static void RemoveLoose(CarrotManagerBurst m, string mgr, int pid)
         {
             m.ForgetDugUpCarrot(pid);
             if (!m._collectedCarrots.Contains(pid)) return;     // still planted here: not a loose carrot
+            // The sweep knows which chunk holds each loose carrot; only scan everything when it doesn't.
+            foreach (var (key, st) in _seen)
+            {
+                if (key.Item1 != mgr || !st.Loose.Contains(pid)) continue;
+                if (m._chunks.TryGetValue(key.Item2, out var known) && known != null && TryRemove(known, pid))
+                {
+                    st.Loose.Remove(pid);
+                    return;
+                }
+                break;
+            }
             foreach (var kv in m._chunks)
             {
-                var chunk = kv.Value;
-                if (chunk == null) continue;
-                var pids = CarrotSync.ReadIntList(chunk, "PersistentId");
-                int index = Array.IndexOf(pids, pid);
-                if (index < 0) continue;
-                chunk.RemoveAt(index);
-                chunk.RenderCacheDirty = true;
+                if (kv.Value == null || !TryRemove(kv.Value, pid)) continue;
                 if (_seen.TryGetValue((mgr, kv.Key), out var st)) st.Loose.Remove(pid);
                 return;
             }
         }
 
-        private static void Rebaseline(CarrotManagerBurst m, Vector2Int coord)
+        private static bool TryRemove(CarrotManagerBurst.Chunk chunk, int pid)
         {
-            if (!m._chunks.TryGetValue(coord, out var chunk) || chunk == null) return;
-            var id = WorldSaveId.For(m.Terrain);
-            _seen[(id, coord)] = new ChunkState { Ptr = chunk.Pointer, Loose = new HashSet<int>(ReadLoose(chunk, out _).Keys) };
+            int index = Array.IndexOf(CarrotSync.ReadIntList(chunk, "PersistentId"), pid);
+            if (index < 0) return false;
+            chunk.RemoveAt(index);
+            chunk.RenderCacheDirty = true;
+            return true;
         }
+
     }
 }
