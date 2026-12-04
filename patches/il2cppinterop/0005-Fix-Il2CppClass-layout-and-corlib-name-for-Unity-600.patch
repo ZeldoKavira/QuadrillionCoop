@@ -1,0 +1,131 @@
+From 0177925355bc7f92c79756e8c11efb9ace465c97 Mon Sep 17 00:00:00 2001
+From: RTB Ruhan <rtbruhan@users.noreply.github.com>
+Date: Wed, 21 Oct 2026 18:34:08 +0600
+Subject: [PATCH 5/6] Fix Il2CppClass layout and corlib name for Unity 6000.5
+
+Correct the Unity 6000.5 Il2CppClass offsets. They were measured on a
+6000.5.3f1 GameAssembly by matching il2cpp_class_get_methods and
+il2cpp_class_get_interfaces against raw class memory for System.Object,
+System.String, IEnumerator and UnityEngine.MonoBehaviour:
+methods@136, implementedInterfaces@144, interfaceOffsets@152,
+static_fields@160, rgctx_data@168, typeHierarchy@176,
+unity_user_data@208, genericContainerHandle@240 and bitfields@309
+(no naturalAlignment byte). The previous layout read null methods for
+interfaces and wrote the initialized flags into the wrong byte, so
+injected types crashed the game.
+
+Also treat System.Private.CoreLib, the il2cpp corlib name on Unity
+6000.5, the same as mscorlib when building type names, so base vtable
+parameter types resolve to Il2Cppmscorlib.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../Injection/ClassInjector.cs                |  7 +--
+ .../VersionSpecific/Class/Class_6000_5.cs     | 51 ++++++++++---------
+ 2 files changed, 31 insertions(+), 27 deletions(-)
+
+diff --git a/Il2CppInterop.Runtime/Injection/ClassInjector.cs b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+index b1c865d..473c718 100644
+--- a/Il2CppInterop.Runtime/Injection/ClassInjector.cs
++++ b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+@@ -517,8 +517,8 @@ public static unsafe partial class ClassInjector
+         classPointer.TypeHierarchy = (Il2CppClass**)Marshal.AllocHGlobal(TypeHierarchyDepth * IntPtr.Size);
+         for (var i = 0; i < TypeHierarchyDepth; i++)
+             classPointer.TypeHierarchy[i] = null;
+-        // Unity 6000.5: System.Object has TypeHierarchyDepth == 1 but a NULL typeHierarchy array
+-        // (it is the hierarchy root), so guard the copy and never read past the base array.
++        // Guard against a base class whose typeHierarchy array hasn't been set up yet,
++        // and never read past the base array.
+         var baseHierarchy = baseClassPointer.TypeHierarchy;
+         for (var i = 0; baseHierarchy != null && i < TypeHierarchyDepth - 1; i++)
+             classPointer.TypeHierarchy[i] = baseHierarchy[i];
+@@ -1142,7 +1142,8 @@ public static unsafe partial class ClassInjector
+         fullName.Append(string.Join("+", names));
+ 
+         var assemblyName = Marshal.PtrToStringUTF8(assembly.Name.Name);
+-        if (assemblyName != "mscorlib")
++        // Unity 6000.5+ names the il2cpp corlib System.Private.CoreLib, but it is still generated as Il2Cppmscorlib
++        if (assemblyName != "mscorlib" && assemblyName != "System.Private.CoreLib")
+         {
+             fullName.Append(", ");
+             fullName.Append(assemblyName);
+diff --git a/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Class_6000_5.cs b/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Class_6000_5.cs
+index 632e188..9de5b42 100644
+--- a/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Class_6000_5.cs
++++ b/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Class_6000_5.cs
+@@ -3,12 +3,15 @@ using System.Runtime.InteropServices;
+ using Il2CppInterop.Runtime.Runtime.VersionSpecific.Type;
+ namespace Il2CppInterop.Runtime.Runtime.VersionSpecific.Class
+ {
+-    // Unity 6000.5.10f1 (IL2CPP metadata v107) restructured Il2CppClass:
+-    //  * an extra 8-byte field sits between rgctx_data and typeHierarchy (purpose unknown, observed null),
+-    //  * a naturalAligment byte was added to the tail,
++    // Unity 6000.5 (IL2CPP metadata v107) restructured Il2CppClass:
++    //  * methods/implementedInterfaces/interfaceOffsets/static_fields/rgctx_data/typeHierarchy moved ahead of
++    //    the lazily created events/properties/nestedTypes pointers,
++    //  * genericContainerHandle moved in after cctor_thread,
+     //  * stack_slot_size is still present (unlike the layout table Il2CppDumper emits for this version).
+-    // Offsets verified empirically against GameAssembly.dll built with Unity 6000.5.10f1
+-    // (name@16, byval_arg@32, klass@120, typeHierarchy@208, instance_size@248, flags@280, vtable@312).
++    // Offsets measured at runtime against a Unity 6000.5.3f1 GameAssembly.dll by matching the il2cpp API
++    // (il2cpp_class_get_methods/get_interfaces) against raw class memory for System.Object, System.String,
++    // IEnumerator and UnityEngine.MonoBehaviour (methods@136, implementedInterfaces@144, interfaceOffsets@152,
++    // typeHierarchy@176, unity_user_data@208, instance_size@248, flags@280, bitfields@309, vtable@312).
+     [ApplicableToUnityVersionsSince("6000.5.0")]
+     public unsafe class NativeClassStructHandler_6000_5 : INativeClassStructHandler
+     {
+@@ -42,21 +45,21 @@ namespace Il2CppInterop.Runtime.Runtime.VersionSpecific.Class
+             public void* interopData;                                   // 112
+             public Il2CppClass* klass;                                  // 120
+             public Il2CppFieldInfo* fields;                             // 128
+-            public Il2CppEventInfo* events;                             // 136
+-            public Il2CppPropertyInfo* properties;                      // 144
+-            public Il2CppMethodInfo** methods;                          // 152
+-            public Il2CppClass** nestedTypes;                           // 160
+-            public Il2CppClass** implementedInterfaces;                 // 168
+-            public Il2CppRuntimeInterfaceOffsetPair* interfaceOffsets;  // 176
+-            public void* static_fields;                                 // 184
+-            public void* rgctx_data;                                    // 192
+-            public void* unknown_200;                                   // 200 (observed null)
+-            public Il2CppClass** typeHierarchy;                         // 208
+-            public void* unity_user_data;                               // 216
+-            public Il2CppGCHandle initializationExceptionGCHandle;      // 224
+-            public uint cctor_started;                                  // 228
+-            public uint cctor_finished_or_no_cctor;                     // 232
+-            public IntPtr cctor_thread;                                 // 240 (4 bytes padding at 236)
++            public Il2CppMethodInfo** methods;                          // 136
++            public Il2CppClass** implementedInterfaces;                 // 144
++            public Il2CppRuntimeInterfaceOffsetPair* interfaceOffsets;  // 152
++            public void* static_fields;                                 // 160
++            public void* rgctx_data;                                    // 168
++            public Il2CppClass** typeHierarchy;                         // 176
++            public Il2CppEventInfo* events;                             // 184 (lazily created)
++            public Il2CppPropertyInfo* properties;                      // 192 (lazily created)
++            public Il2CppClass** nestedTypes;                           // 200 (lazily created)
++            public void* unity_user_data;                               // 208
++            public Il2CppGCHandle initializationExceptionGCHandle;      // 216
++            public uint cctor_started;                                  // 224
++            public uint cctor_finished_or_no_cctor;                     // 228
++            public IntPtr cctor_thread;                                 // 232
++            public void* genericContainerHandle;                        // 240
+             public uint instance_size;                                  // 248
+             public uint stack_slot_size;                                // 252
+             public uint actualSize;                                     // 256
+@@ -79,10 +82,10 @@ namespace Il2CppInterop.Runtime.Runtime.VersionSpecific.Class
+             public byte genericRecursionDepth;                          // 305
+             public byte rank;                                           // 306
+             public byte minimumAlignment;                               // 307
+-            public byte naturalAligment;                                // 308
+-            public byte packingSize;                                    // 309
+-            public byte _bitfield0;                                     // 310 (initialized group)
+-            public byte _bitfield1;                                     // 311
++            public byte packingSize;                                    // 308
++            public byte _bitfield0;                                     // 309 (initialized group)
++            public byte _bitfield1;                                     // 310
++            public byte _bitfield2;                                     // 311 (is_byref_like, has_inline_array)
+             internal enum Bitfield0 : byte
+             {
+                 BIT_initialized_and_no_error = 0,
+-- 
+2.55.0.windows.3
+

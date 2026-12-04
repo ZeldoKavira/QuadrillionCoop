@@ -1,0 +1,37 @@
+From 3c29f1e15fe99113bb7fda8f825f6c25b9f8417d Mon Sep 17 00:00:00 2001
+From: builder <builder@local>
+Date: Sat, 5 Sep 2026 10:40:05 +0300
+Subject: [PATCH 4/6] Injection: handle Unity 6000.5 typeHierarchy (null root
+ hierarchy, guard OOB copy)
+
+System.Object (and, observed on this build, MonoBehaviour) carry a NULL
+typeHierarchy with TypeHierarchyDepth still counting the chain, so the
+unconditional copy read past the base array and wrote garbage pointers into
+the injected class, crashing coreclr on first use. Zero-fill the hierarchy,
+copy only what the base actually has, keep the injected class as the last
+entry.
+---
+ Il2CppInterop.Runtime/Injection/ClassInjector.cs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/Il2CppInterop.Runtime/Injection/ClassInjector.cs b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+index 61feacc..b1c865d 100644
+--- a/Il2CppInterop.Runtime/Injection/ClassInjector.cs
++++ b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+@@ -516,7 +516,12 @@ public static unsafe partial class ClassInjector
+         classPointer.TypeHierarchyDepth = (byte)TypeHierarchyDepth;
+         classPointer.TypeHierarchy = (Il2CppClass**)Marshal.AllocHGlobal(TypeHierarchyDepth * IntPtr.Size);
+         for (var i = 0; i < TypeHierarchyDepth; i++)
+-            classPointer.TypeHierarchy[i] = baseClassPointer.TypeHierarchy[i];
++            classPointer.TypeHierarchy[i] = null;
++        // Unity 6000.5: System.Object has TypeHierarchyDepth == 1 but a NULL typeHierarchy array
++        // (it is the hierarchy root), so guard the copy and never read past the base array.
++        var baseHierarchy = baseClassPointer.TypeHierarchy;
++        for (var i = 0; baseHierarchy != null && i < TypeHierarchyDepth - 1; i++)
++            classPointer.TypeHierarchy[i] = baseHierarchy[i];
+         classPointer.TypeHierarchy[TypeHierarchyDepth - 1] = classPointer.ClassPointer;
+ 
+         classPointer.ByValArg.Data =
+-- 
+2.55.0.windows.3
+

@@ -1,0 +1,35 @@
+From 1e513f5ee290e3cb3cda250b447d9c8a7217a4dd Mon Sep 17 00:00:00 2001
+From: builder <builder@local>
+Date: Sat, 5 Sep 2026 09:48:11 +0300
+Subject: [PATCH 3/6] Injection: don't hard-fail on false-positive sealed
+ TypeAttributes on Unity 6000.5+
+
+Il2CppClass.flags no longer carries raw TypeAttributes on Unity 6000.5+
+(parts moved into the separate bitflags bytes), so the legacy sealed read
+reports false positives for UnityEngine.MonoBehaviour and System.Object.
+Downgrade the check to a log message.
+---
+ Il2CppInterop.Runtime/Injection/ClassInjector.cs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/Il2CppInterop.Runtime/Injection/ClassInjector.cs b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+index b9fb648..61feacc 100644
+--- a/Il2CppInterop.Runtime/Injection/ClassInjector.cs
++++ b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+@@ -204,8 +204,12 @@ public static unsafe partial class ClassInjector
+         if (baseClassPointer.IsGeneric)
+             throw new ArgumentException($"Base class {baseType} is generic and can't be inherited from");
+ 
++        // Unity 6000.5+ repacked the TypeAttributes word in Il2CppClass.flags (parts of it moved into
++        // the separate bitflags bytes), so this read reports false positives: ordinary classes like
++        // UnityEngine.MonoBehaviour and System.Object claim to be sealed. Inheriting from them at
++        // runtime is the standard injection scenario, so downgrade the check to a warning.
+         if ((baseClassPointer.Flags & Il2CppClassAttributes.TYPE_ATTRIBUTE_SEALED) != 0)
+-            throw new ArgumentException($"Base class {baseType} is sealed and can't be inherited from");
++            Logger.Instance.LogInformation($"Base class {baseType} reports sealed in its TypeAttributes, allowing injection anyway");
+ 
+         if ((baseClassPointer.Flags & Il2CppClassAttributes.TYPE_ATTRIBUTE_INTERFACE) != 0)
+             throw new ArgumentException($"Base class {baseType} is an interface and can't be inherited from");
+-- 
+2.55.0.windows.3
+
