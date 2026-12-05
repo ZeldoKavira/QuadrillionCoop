@@ -140,9 +140,18 @@ namespace QCoop.Sync
                         map["robot:" + r.SaveId] = "1";
                         if (r.HasPropeller) map["rprop:" + r.SaveId] = "1";
                     }
-            // Propeller boxes (one per field): 1 = opened, 2 = its propeller was taken.
-            foreach (var b in Find<PropellerBox>())
-                if (b != null && (b._isOpen || b.IsCollected)) map["pbox:" + WorldSaveId.For(b)] = b.IsCollected ? "2" : "1";
+            // Propeller boxes (one per field, named by it - the boxes have no save id): 1 = opened, 2 = propeller taken.
+            // Its own try: one odd box must never stop the rest of the world from syncing.
+            try
+            {
+                foreach (var b in Find<PropellerBox>())
+                {
+                    if (b == null || !(b._isOpen || b.IsCollected)) continue;
+                    var id = BoxId(b);
+                    if (id != null) map["pbox:" + id] = b.IsCollected ? "2" : "1";
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"Propeller boxes not synced: {e.Message}"); }
             if (world.Fields != null)
                 foreach (var f in world.Fields)
                     if (f != null) map["sold:" + WorldSaveId.For(f)] = f.Collected.ToString(Inv);
@@ -167,6 +176,14 @@ namespace QCoop.Sync
         }
 
         private static bool Contains(Il2CppSystem.Collections.Generic.HashSet<string> set, string id) => set != null && set.Contains(id);
+
+        private static string BoxId(PropellerBox b)
+        {
+            var f = b._field;
+            if (f == null) return null;
+            try { return WorldSaveId.For(f); }
+            catch (Exception) { return null; }
+        }
 
         private static T[] Find<T>() where T : Object => Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
 
@@ -465,7 +482,7 @@ namespace QCoop.Sync
                 case "pbox":
                     foreach (var b in Find<PropellerBox>())
                     {
-                        if (b == null || WorldSaveId.For(b) != id) continue;
+                        if (b == null || BoxId(b) != id) continue;
                         if (!b._isOpen && !b.IsCollected) b.Open();
                         if (value == "2" && !b.IsCollected)
                         {
