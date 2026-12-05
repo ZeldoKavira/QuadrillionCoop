@@ -177,6 +177,7 @@ namespace QCoop.Sync
 
         private static void Step(string name, Action step)
         {
+            long t0 = Perf.Now();
             try { step(); }
             catch (Exception e)
             {
@@ -184,6 +185,7 @@ namespace QCoop.Sync
                 _stepErrorAt[name] = Time.unscaledTime;
                 Plugin.Log.LogError($"{name} sync failed: {e}");
             }
+            finally { Perf.Add(name, t0); }
         }
 
         // ---- host ----

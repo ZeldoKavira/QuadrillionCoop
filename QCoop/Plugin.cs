@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.16";
+        public const string VERSION = "0.3.17";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -117,6 +117,7 @@ namespace QCoop
 
         private static void OnUpdate()
         {
+            Perf.BeginUpdate();
             WatchConfig();
             var kb = Keyboard.current;
             if (kb != null && kb[LobbyKey.Value].wasPressedThisFrame) S.Lobby.Toggle();
@@ -130,15 +131,19 @@ namespace QCoop
             UI.TextBox.Tick();
             S.Tick();
             Dev.DevCommands.Tick(S);
+            Perf.EndUpdate();
         }
 
         private static void OnLateUpdate() => S.Lobby.LateUpdate();
 
         private static void OnGUI()
         {
+            long t0 = Perf.Now();
             S.Avatars.OnGUI();
             S.Toast.OnGUI();
             S.Lobby.OnGUI(S);
+            Perf.Add("gui", t0);
+            Perf.AddFrame(t0);
         }
 
         private static string SteamName()
@@ -213,11 +218,15 @@ namespace QCoop
                 var s = Session;
                 HotReloader.Hooks.State["qcoop.busy"] = s != null && s.Players.Count > 0 ? "1" : "0";
                 if (s == null) { Sync.Coop.Tick(); return; }
+                long t0 = Perf.Now();
                 s.Tick();
+                Perf.Add("network", t0);
                 if (Session == null) return;
                 Sync.Coop.Tick();
                 if (s.Role == Session.Mode.Host) Discovery.Beacon(s.LocalName, Port.Value, s.Players.Count);
+                t0 = Perf.Now();
                 if (s.Connected) Avatars.Tick(s);
+                Perf.Add("avatars", t0);
             }
 
             private void TickResume()

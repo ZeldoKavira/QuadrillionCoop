@@ -57,6 +57,7 @@ namespace QCoop.Sync
         private static unsafe void UpdateMatrixPostfix(CarrotManagerBurst.Chunk __instance, int i)
         {
             if (_applying || !Coop.Syncing) return;
+            long t0 = Perf.Now();
             try
             {
                 Offsets();
@@ -73,6 +74,7 @@ namespace QCoop.Sync
                 _outgoing[(id, pid[i])] = (__instance.Coordinate, health[i]);
             }
             catch (Exception e) { Plugin.Log.LogError($"Carrot health hook: {e.Message}"); }
+            finally { Perf.Add("hook carrot damage", t0); Perf.AddFrame(t0); }
         }
 
         public static void Tick(Net.Session s)
