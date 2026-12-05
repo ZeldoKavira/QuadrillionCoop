@@ -28,6 +28,32 @@ namespace QCoop.Tweaks
             return prefab.Pointer == _air || prefab.Pointer == _ground;
         }
 
+        // ExplosionsSpareLooseCarrots: while an explosive carrot or grenade goes off, the carrots it gathers
+        // (CollectInteractionTargets) are cut down to planted ones - carrots lying on the ground or flying stay put.
+        private static bool _exploding;
+
+        public static void FrameReset() => _exploding = false;      // in case an explosion threw before its postfix
+
+        [HarmonyPrefix, HarmonyPatch(typeof(ExplosiveCarrot), "Explode")]
+        private static void ExplosiveCarrotExplodePrefix() => _exploding = true;
+
+        [HarmonyPostfix, HarmonyPatch(typeof(ExplosiveCarrot), "Explode")]
+        private static void ExplosiveCarrotExplodePostfix() => _exploding = false;
+
+        [HarmonyPrefix, HarmonyPatch(typeof(GrenadeProjectile), "Explode")]
+        private static void GrenadeExplodePrefix() => _exploding = true;
+
+        [HarmonyPostfix, HarmonyPatch(typeof(GrenadeProjectile), "Explode")]
+        private static void GrenadeExplodePostfix() => _exploding = false;
+
+        [HarmonyPostfix, HarmonyPatch(typeof(CarrotManagerBurst), "CollectInteractionTargets")]
+        private static void CollectTargetsPostfix(CarrotManagerBurst __instance)
+        {
+            if (!_exploding || !Plugin.ExplosionsSpareLooseCarrots.Value) return;
+            try { Sync.ChunkRaw.KeepOnlyPlanted(__instance); }
+            catch (Exception e) { Plugin.Log.LogError($"Sparing loose carrots: {e.Message}"); }
+        }
+
         [HarmonyPrefix, HarmonyPatch(typeof(WorldService), nameof(WorldService.PlayVfx), new[] { typeof(ParticleSystem), typeof(VfxParams) })]
         private static bool PlayVfxPrefix(ParticleSystem prefab)
         {

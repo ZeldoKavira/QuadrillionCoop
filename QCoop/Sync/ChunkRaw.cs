@@ -164,6 +164,86 @@ namespace QCoop.Sync
             }
         }
 
+        // ---- explosions: keep only planted carrots in CarrotManagerBurst._carrotInteractionQueue ----
+        // List<CarrotInteraction> { _items, _size }; CarrotInteraction { CarrotId InstanceCarrot { Chunk Chunk; int Index; },
+        // DynamicCarrot DynamicCarrot (flying/rolling carrot), ... }. Loose carrots on the ground are chunk carrots in a
+        // LooseOnly chunk or in the chunk's settled slots.
+
+        private sealed class QueueLayout { public int Items, Size, ElemSize, Chunk, Index, Dynamic; }
+        private static QueueLayout _queue;
+        private static int _looseOnlyOffset = -1;
+
+        private static QueueLayout QueueLayoutOf(IntPtr list)
+        {
+            if (_queue != null) return _queue;
+            var klass = IL2CPP.il2cpp_object_get_class(list);
+            var items = IL2CPP.il2cpp_class_get_field_from_name(klass, "_items");
+            var size = IL2CPP.il2cpp_class_get_field_from_name(klass, "_size");
+            var elem = IL2CPP.il2cpp_class_get_element_class(IL2CPP.il2cpp_class_from_type(IL2CPP.il2cpp_field_get_type(items)));
+            var inst = IL2CPP.il2cpp_class_get_field_from_name(elem, "InstanceCarrot");
+            var dyn = IL2CPP.il2cpp_class_get_field_from_name(elem, "DynamicCarrot");
+            var idClass = IL2CPP.il2cpp_class_from_type(IL2CPP.il2cpp_field_get_type(inst));
+            var chunk = IL2CPP.il2cpp_class_get_field_from_name(idClass, "Chunk");
+            var index = IL2CPP.il2cpp_class_get_field_from_name(idClass, "Index");
+            uint align = 0;
+            int instOff = (int)IL2CPP.il2cpp_field_get_offset(inst) - 16;
+            _queue = new QueueLayout
+            {
+                Items = (int)IL2CPP.il2cpp_field_get_offset(items),
+                Size = (int)IL2CPP.il2cpp_field_get_offset(size),
+                ElemSize = IL2CPP.il2cpp_class_value_size(elem, ref align),
+                Chunk = instOff + (int)IL2CPP.il2cpp_field_get_offset(chunk) - 16,
+                Index = instOff + (int)IL2CPP.il2cpp_field_get_offset(index) - 16,
+                Dynamic = (int)IL2CPP.il2cpp_field_get_offset(dyn) - 16,
+            };
+            Plugin.Log.LogInfo($"Interaction queue layout: element {_queue.ElemSize} bytes (chunk {_queue.Chunk}, index {_queue.Index}, dynamic {_queue.Dynamic})");
+            return _queue;
+        }
+
+        private static bool IsSettledIndex(IntPtr chunk, int index)
+        {
+            Init();
+            if (_looseOnlyOffset < 0) _looseOnlyOffset = (int)IL2CPP.il2cpp_field_get_offset(IL2CPP.GetIl2CppField(_chunkClass, "LooseOnly"));
+            if (*((byte*)chunk + _looseOnlyOffset) != 0) return true;
+            var dict = *(IntPtr*)((byte*)chunk + _settledOffset);
+            byte* e = Entries(dict, out int n, out var l);
+            if (e == null) return false;
+            for (int i = 0; i < n; i++, e += l.EntrySize)
+                if (Used(l, e) && *(int*)(e + l.Key) == index) return true;
+            return false;
+        }
+
+        // Returns how many targets were dropped.
+        public static int KeepOnlyPlanted(CarrotManagerBurst m)
+        {
+            var q = m._carrotInteractionQueue;
+            if (q == null) return 0;
+            var l = QueueLayoutOf(q.Pointer);
+            if (l.ElemSize <= 0) return 0;
+            var arr = *(IntPtr*)((byte*)q.Pointer + l.Items);
+            if (arr == IntPtr.Zero) return 0;
+            int size = *(int*)((byte*)q.Pointer + l.Size);
+            long max = *(long*)((byte*)arr + 0x18);
+            if (size <= 0 || size > max) return 0;
+            byte* data = (byte*)arr + 0x20;
+            int kept = 0;
+            for (int i = 0; i < size; i++)
+            {
+                byte* e = data + (long)i * l.ElemSize;
+                if (*(IntPtr*)(e + l.Dynamic) != IntPtr.Zero) continue;          // flying / rolling
+                var chunk = *(IntPtr*)(e + l.Chunk);
+                if (chunk == IntPtr.Zero || *(IntPtr*)chunk != ChunkClass) continue;
+                if (IsSettledIndex(chunk, *(int*)(e + l.Index))) continue;     // lying on the ground
+                if (kept != i) Buffer.MemoryCopy(e, data + (long)kept * l.ElemSize, l.ElemSize, l.ElemSize);
+                kept++;
+            }
+            // The array is an IL2CPP object array of structs holding a managed reference (DynamicCarrot): clear the
+            // tail so nothing stale stays referenced.
+            for (int i = kept; i < size; i++) new Span<byte>(data + (long)i * l.ElemSize, l.ElemSize).Clear();
+            *(int*)((byte*)q.Pointer + l.Size) = kept;
+            return size - kept;
+        }
+
         // A chunk's NativeList<T> field: pointer to UnsafeList<T> { T* Ptr; int m_length; ... }.
         private static T* List<T>(IntPtr chunk, int offset, out int length) where T : unmanaged
         {

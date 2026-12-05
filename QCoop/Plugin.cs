@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.31";
+        public const string VERSION = "0.3.32";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -28,9 +28,11 @@ namespace QCoop
         internal static ConfigEntry<string> AvatarStyle;
         internal static ConfigEntry<float> AvatarScale;
         internal static ConfigEntry<bool> HideExplosions;
+        internal static ConfigEntry<bool> ExplosionsSpareLooseCarrots;
 
         internal static State S;
         private Harmony _harmony;
+        private Diag.LogForward _logForward;
 
         public override void Load()
         {
@@ -47,6 +49,8 @@ namespace QCoop
                 new AcceptableValueRange<float>(0.5f, 5f)));
             HideExplosions = Config.Bind("Effects", "HideExplosions", false,
                 "Don't show the blast animation of explosive carrots and grenades (sound and knock-back stay). Applies right away.");
+            ExplosionsSpareLooseCarrots = Config.Bind("Effects", "ExplosionsSpareLooseCarrots", true,
+                "Explosive carrots and grenades leave carrots lying on the ground alone (they still dig up planted ones). Applies right away.");
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
             _config = Config;
@@ -54,6 +58,8 @@ namespace QCoop
             S = new State();
             S.Discovery.StartListening();
 
+            _logForward = new Diag.LogForward();
+            BepInEx.Logging.Logger.Listeners.Add(_logForward);
             _harmony = new Harmony(GUID);
             // One group failing (e.g. after a game update) must not stop the others or the mod.
             foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync), typeof(Sync.CarrotHealthSync), typeof(Sync.RobotCarry), typeof(Tweaks.Effects) })
@@ -95,6 +101,7 @@ namespace QCoop
             HotReloader.Hooks.LateUpdate -= OnLateUpdate;
             HotReloader.Hooks.OnGUI -= OnGUI;
             _harmony?.UnpatchSelf();
+            if (_logForward != null) BepInEx.Logging.Logger.Listeners.Remove(_logForward);
             S?.Dispose();
             S = null;
             return true;
@@ -121,6 +128,7 @@ namespace QCoop
         private static void OnUpdate()
         {
             Perf.BeginUpdate();
+            Tweaks.Effects.FrameReset();
             WatchConfig();
             var kb = Keyboard.current;
             if (kb != null && kb[LobbyKey.Value].wasPressedThisFrame) S.Lobby.Toggle();

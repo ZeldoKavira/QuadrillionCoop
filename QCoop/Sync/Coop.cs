@@ -197,7 +197,7 @@ namespace QCoop.Sync
                 {
                     string line = r.ReadString();
                     string name = _session.Players.TryGetValue(from, out var n) ? n : "player " + from;
-                    Plugin.Log.LogInfo($"[from {name}] {line}");
+                    Plugin.Log.LogMessage($"[from {name}] {line}");
                     break;
                 }
                 case GameKind.Version:
@@ -247,6 +247,7 @@ namespace QCoop.Sync
                 Step("reconcile", () => Reconcile.Tick(s));
                 Step("version", TickVersion);
                 Step("mandragora log", () => Diag.MandraWatch.Tick(s));
+                Step("log forward", () => Diag.LogForward.Flush(s));
                 Step("wallet", () => Wallet.Tick(s));
                 Step("keys and mandragoras", () => { foreach (var st in Stats) st?.Tick(s); });
                 Step("world", () => WorldState.Tick(s));

@@ -62,9 +62,7 @@ namespace QCoop.Diag
 
         private static void Event(Net.Session s, string text)
         {
-            Plugin.Log.LogInfo($"[mandra] {text}");
-            if (s != null && s.Role == Net.Session.Mode.Client)
-                s.SendGame(w => { w.Write((byte)Sync.GameKind.Log); w.Write("[mandra] " + text); });
+            Plugin.Log.LogInfo($"[mandra] {text}");     // a client's log reaches the host through LogForward
         }
     }
 }
