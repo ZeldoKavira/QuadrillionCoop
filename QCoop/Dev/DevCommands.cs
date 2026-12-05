@@ -280,6 +280,27 @@ namespace QCoop.Dev
                     Plugin.Log.LogInfo($"[dev] targets: {total} total, {done} shattered, {total - done} left; you are at ({mePos.x:F0}, {mePos.y:F0}, {mePos.z:F0})");
                     break;
                 }
+                case "upgrades":
+                {
+                    // Every upgrade that isn't fully bought (what the end screen counts as missing).
+                    var seen = new System.Collections.Generic.HashSet<string>();
+                    int levels = 0, max = 0;
+                    var list = new System.Collections.Generic.List<string>();
+                    foreach (var u in Resources.FindObjectsOfTypeAll<QuadrillionCarrots.Upgrades.Upgrade>())
+                    {
+                        if (u == null || u.Id == null || !seen.Add(u.Id)) continue;
+                        levels += u.CurrentLevel; max += u.MaxLevel;
+                        if (u.CurrentLevel >= u.MaxLevel) continue;
+                        string group = u.Group != null ? u.Group.name : "?";
+                        bool avail = false;
+                        try { avail = Game.World.IsUpgradeAvailable(u); } catch (Exception) { }
+                        list.Add($"[dev] upgrade missing: {group} / {u.name} ({u.Id}) level {u.CurrentLevel}/{u.MaxLevel}, next costs {u.GetNextLevelCost()} {u.Currency}{(u.IsDemoLocked ? " DEMO-LOCKED" : "")}{(avail ? " - can buy now" : "")}");
+                    }
+                    list.Sort(string.CompareOrdinal);
+                    foreach (var l in list) Plugin.Log.LogInfo(l);
+                    Plugin.Log.LogInfo($"[dev] upgrades: {levels}/{max} levels bought, {list.Count} upgrades not maxed");
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
