@@ -42,7 +42,7 @@ Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 
 | --- | --- |
 | Players | Everyone sees everyone else as a walking carrot (the game's mandragora) with a name tag. Players are drawn 3x the real creature's size so you can tell them apart (`AvatarSize`); `AvatarStyle`: Carrot, Robot or Simple. |
 | Fields | A carrot pulled out of the ground anywhere disappears from the ground everywhere; a partly plucked carrot shows partly plucked for everyone. |
-| Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. |
+| Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. Every 10 s the games compare their fields and loose carrots and fix any difference. |
 | Replant lever | Pulling it replants lost carrots for everyone. |
 | Field totals | Carrots sold per field (progress, field completion and its rewards) add up across players. |
 | Coins, keys, mandragoras | One shared wallet, key ring and mandragora count. Earning or spending anywhere changes it for everyone. |

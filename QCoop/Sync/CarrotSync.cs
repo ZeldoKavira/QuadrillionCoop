@@ -157,6 +157,33 @@ namespace QCoop.Sync
             }
         }
 
+        // Reconcile: these carrots are pulled on the other machine. Pull any still planted here the normal way
+        // (SaveDugUpCarrot + out of the chunk); for ones not planted here just mark them collected so the sets agree.
+        internal static int ApplyPulledFix(CarrotManagerBurst m, List<int> pids)
+        {
+            var collected = m._collectedCarrots;
+            if (collected == null) return 0;
+            var wanted = new HashSet<int>();
+            foreach (var pid in pids) if (pid >= 0 && !collected.Contains(pid)) wanted.Add(pid);
+            if (wanted.Count == 0) return 0;
+            int fixedCount = wanted.Count;
+            var found = new List<(IntPtr chunk, int index, int pid, int field)>();
+            ChunkRaw.FindCarrots(m, wanted, found);
+            _applying = true;
+            try
+            {
+                foreach (var f in found)
+                    if (f.field >= 0 && wanted.Remove(f.pid)) m.SaveDugUpCarrot(f.pid, f.field);
+                // Highest index first per chunk: RemoveAt swaps the last carrot into the hole.
+                found.Sort((a, b) => a.chunk == b.chunk ? b.index.CompareTo(a.index) : a.chunk.ToInt64().CompareTo(b.chunk.ToInt64()));
+                foreach (var f in found)
+                    if (f.field >= 0) new CarrotManagerBurst.Chunk(f.chunk).RemoveAt(f.index);
+                foreach (var pid in wanted) collected.Add(pid);
+            }
+            finally { _applying = false; }
+            return fixedCount;
+        }
+
         // Copy of a chunk's NativeList<int> field (PersistentId / FieldId).
         public static unsafe int[] ReadIntList(CarrotManagerBurst.Chunk chunk, string fieldName)
         {

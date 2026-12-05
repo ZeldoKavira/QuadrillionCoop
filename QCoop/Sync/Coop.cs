@@ -96,6 +96,7 @@ namespace QCoop.Sync
             BoxSync.Reset();
             BuffSync.Reset();
             CarrotHealthSync.Reset();
+            Reconcile.Reset();
         }
 
         private static void SetPhase(Phase p)
@@ -153,6 +154,9 @@ namespace QCoop.Sync
                 case GameKind.Buff:
                     BuffSync.Receive(from, r);
                     break;
+                case GameKind.Reconcile:
+                    if (Syncing) Reconcile.Receive(from, r, _session);
+                    break;
                 case GameKind.CarrotHealth:
                     CarrotHealthSync.Receive(r);
                     break;
@@ -191,6 +195,7 @@ namespace QCoop.Sync
                 Step("carrots", () => { CarrotSync.ApplyIncoming(); CarrotSync.Flush(s); });
                 Step("carrot damage", () => CarrotHealthSync.Tick(s));
                 Step("loose carrots", () => { LooseCarrots.ApplyIncoming(); LooseCarrots.Tick(s); });
+                Step("reconcile", () => Reconcile.Tick(s));
                 Step("wallet", () => Wallet.Tick(s));
                 Step("keys and mandragoras", () => { foreach (var st in Stats) st?.Tick(s); });
                 Step("world", () => WorldState.Tick(s));

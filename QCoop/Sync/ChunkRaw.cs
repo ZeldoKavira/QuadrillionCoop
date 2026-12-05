@@ -123,6 +123,47 @@ namespace QCoop.Sync
             }
         }
 
+        // ---- the manager's collected (pulled) carrots: CarrotBitSet { Dictionary<int, ulong[64]> _chunks } ----
+        // bit = key * 4096 + word * 64 + bit-in-word.
+
+        private static int _bitChunksOffset = -1;
+
+        public static void BitBlocks(CarrotManagerBurst m, Dictionary<int, IntPtr> into)
+        {
+            into.Clear();
+            var bs = m._collectedCarrots;
+            if (bs == null) return;
+            if (_bitChunksOffset < 0)
+                _bitChunksOffset = (int)IL2CPP.il2cpp_field_get_offset(IL2CPP.GetIl2CppField(Il2CppClassPointerStore<CarrotBitSet>.NativeClassPtr, "_chunks"));
+            var dict = *(IntPtr*)((byte*)bs.Pointer + _bitChunksOffset);
+            byte* e = Entries(dict, out int n, out var l);
+            if (e == null) return;
+            for (int i = 0; i < n; i++, e += l.EntrySize)
+            {
+                if (!Used(l, e)) continue;
+                var arr = *(IntPtr*)(e + l.Value);
+                if (arr == IntPtr.Zero || *(long*)((byte*)arr + 0x18) < 64) continue;
+                into[*(int*)(e + l.Key)] = (IntPtr)((byte*)arr + 0x20);
+            }
+        }
+
+        // Where the wanted carrots sit in the chunks: (chunk, index, pid, fieldId).
+        public static void FindCarrots(CarrotManagerBurst m, HashSet<int> wanted, List<(IntPtr chunk, int index, int pid, int field)> into)
+        {
+            into.Clear();
+            if (wanted.Count == 0) return;
+            var chunks = new List<(Vector2Int, IntPtr)>();
+            Chunks(m, chunks);
+            foreach (var (_, chunk) in chunks)
+            {
+                int* pids = PersistentIds(chunk, out int n);
+                if (pids == null) continue;
+                int* fields = List<int>(chunk, _fieldIdOffset, out int nf);
+                for (int i = 0; i < n; i++)
+                    if (wanted.Contains(pids[i])) into.Add((chunk, i, pids[i], fields != null && i < nf ? fields[i] : -1));
+            }
+        }
+
         // A chunk's NativeList<T> field: pointer to UnsafeList<T> { T* Ptr; int m_length; ... }.
         private static T* List<T>(IntPtr chunk, int offset, out int length) where T : unmanaged
         {

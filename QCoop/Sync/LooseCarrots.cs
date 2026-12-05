@@ -67,6 +67,83 @@ namespace QCoop.Sync
             if (from.TryGetValue(HandoverExpected, out var e) && e is HashSet<int> expected) _expected.UnionWith(expected);
         }
 
+        // ---- what changed lately (for Reconcile) ----
+
+        public static float LastReplant = -100f;
+        // (manager, pid) -> when it last came or went here, and whether it went (picked up / removed).
+        private static readonly Dictionary<(string, int), (float at, bool removed)> _recent = new Dictionary<(string, int), (float, bool)>();
+        private static float _nextPrune;
+
+        private static void Note(string mgr, int pid, bool removed) => _recent[(mgr, pid)] = (Time.unscaledTime, removed);
+
+        public static bool RecentlyChanged(string mgr, int pid, float seconds) =>
+            _recent.TryGetValue((mgr, pid), out var r) && Time.unscaledTime - r.at < seconds;
+
+        public static bool WasRemoved(string mgr, int pid) => _recent.TryGetValue((mgr, pid), out var r) && r.removed;
+
+        private static void PruneRecent()
+        {
+            if (Time.unscaledTime < _nextPrune) return;
+            _nextPrune = Time.unscaledTime + 60f;
+            var old = new List<(string, int)>();
+            foreach (var (k, v) in _recent) if (Time.unscaledTime - v.at > 900f) old.Add(k);
+            foreach (var k in old) _recent.Remove(k);
+        }
+
+        // Loose carrots we know of in a manager: settled ones (last sweep) and remote ones still falling.
+        public static HashSet<int> LooseSet(string mgr, bool withFalling = true)
+        {
+            var set = new HashSet<int>();
+            foreach (var ((m, _), st) in _seen) if (m == mgr) set.UnionWith(st.Loose);
+            if (withFalling) set.UnionWith(_expected);
+            return set;
+        }
+
+        // Send these loose carrots (with where they lie here) as adds - to everyone, or one player.
+        public static int SendAdds(Net.Session s, string mgr, ICollection<int> pids, byte? to = null)
+        {
+            var m = CarrotSync.Find(mgr);
+            if (m == null || pids.Count == 0) return 0;
+            var want = new HashSet<int>(pids);
+            var adds = new List<(int, int, Vector3, Quaternion, float)>();
+            ChunkRaw.Chunks(m, _chunkList);
+            foreach (var (_, chunk) in _chunkList)
+            {
+                if (!ChunkRaw.Settled(chunk, _loose)) continue;
+                foreach (var (pid, index) in _loose)
+                    if (want.Remove(pid)) { adds.Add(ChunkRaw.Pose(chunk, index, pid)); Note(mgr, pid, false); }
+                if (want.Count == 0) break;
+            }
+            if (adds.Count > 0) Send(s, mgr, adds, new List<int>(), to);
+            return adds.Count;
+        }
+
+        public static void SendRemoves(Net.Session s, string mgr, List<int> pids, byte? to = null)
+        {
+            if (pids.Count > 0) Send(s, mgr, new List<(int, int, Vector3, Quaternion, float)>(), pids, to);
+        }
+
+        private static void Send(Net.Session s, string mgr, List<(int, int, Vector3, Quaternion, float)> a, List<int> r, byte? to)
+        {
+            void Body(BinaryWriter w)
+            {
+                w.Write((byte)GameKind.Loose);
+                w.Write(mgr);
+                w.Write(a.Count);
+                foreach (var (pid, field, pos, rot, scale) in a)
+                {
+                    w.Write(pid); w.Write(field);
+                    w.Write(pos.x); w.Write(pos.y); w.Write(pos.z);
+                    w.Write(rot.x); w.Write(rot.y); w.Write(rot.z); w.Write(rot.w);
+                    w.Write(scale);
+                }
+                w.Write(r.Count);
+                foreach (var pid in r) w.Write(pid);
+            }
+            if (to.HasValue) s.SendGameTo(to.Value, Body); else s.SendGame(Body);
+            Sent += a.Count + r.Count;
+        }
+
         // ---- replant lever ----
 
         [HarmonyPostfix, HarmonyPatch(typeof(WorldService), nameof(WorldService.ReplantLostCarrots))]
@@ -74,10 +151,12 @@ namespace QCoop.Sync
         {
             if (_replanting || !Coop.Syncing) return;
             _replantPending = true;
+            LastReplant = Time.unscaledTime;
         }
 
         public static void ReceiveReplant()
         {
+            LastReplant = Time.unscaledTime;
             _replanting = true;
             try { Plugin.Log.LogInfo($"Remote replant: {Game.World.ReplantLostCarrots()} carrots"); }
             catch (Exception e) { Plugin.Log.LogError($"Replant: {e}"); }
@@ -142,6 +221,7 @@ namespace QCoop.Sync
                         _sweepAdds ??= new Dictionary<string, List<(int, int, Vector3, Quaternion, float)>>();
                         if (!_sweepAdds.TryGetValue(id, out var a)) _sweepAdds[id] = a = new List<(int, int, Vector3, Quaternion, float)>();
                         a.Add(ChunkRaw.Pose(chunk, index, pid));
+                        Note(id, pid, false);
                     }
                     bool pidsRead = false;
                     foreach (var pid in st.Loose)
@@ -154,6 +234,7 @@ namespace QCoop.Sync
                         _sweepRemoves ??= new Dictionary<string, List<int>>();
                         if (!_sweepRemoves.TryGetValue(id, out var r)) _sweepRemoves[id] = r = new List<int>();
                         r.Add(pid);
+                        Note(id, pid, true);
                     }
                     if (changed) st.Loose = new HashSet<int>(_loose.Keys);
                 }
@@ -195,25 +276,9 @@ namespace QCoop.Sync
                 List<int> r = null;
                 adds?.TryGetValue(mgr, out a);
                 removes?.TryGetValue(mgr, out r);
-                a ??= new List<(int, int, Vector3, Quaternion, float)>();
-                r ??= new List<int>();
-                s.SendGame(w =>
-                {
-                    w.Write((byte)GameKind.Loose);
-                    w.Write(mgr);
-                    w.Write(a.Count);
-                    foreach (var (pid, field, pos, rot, scale) in a)
-                    {
-                        w.Write(pid); w.Write(field);
-                        w.Write(pos.x); w.Write(pos.y); w.Write(pos.z);
-                        w.Write(rot.x); w.Write(rot.y); w.Write(rot.z); w.Write(rot.w);
-                        w.Write(scale);
-                    }
-                    w.Write(r.Count);
-                    foreach (var pid in r) w.Write(pid);
-                });
-                Sent += a.Count + r.Count;
+                Send(s, mgr, a ?? new List<(int, int, Vector3, Quaternion, float)>(), r ?? new List<int>(), null);
             }
+            PruneRecent();
         }
 
         // ---- remote ----
@@ -255,6 +320,7 @@ namespace QCoop.Sync
                         var save = new DugUpCarrotSave(pid, field, pos, rot, scale, false);
                         _expected.Add(pid);
                         m.RestoreLooseCarrot(save, pid);
+                        Note(mgr, pid, false);
                         Applied++;
                     }
                     catch (Exception e) { Plugin.Log.LogError($"Loose add {pid}: {e.Message}"); }
@@ -263,7 +329,7 @@ namespace QCoop.Sync
                 {
                     var m = CarrotSync.Find(mgr);
                     if (m == null) continue;
-                    try { RemoveLoose(m, mgr, pid); Applied++; }
+                    try { _expected.Remove(pid); RemoveLoose(m, mgr, pid); Note(mgr, pid, true); Applied++; }
                     catch (Exception e) { Plugin.Log.LogError($"Loose remove {pid}: {e.Message}"); }
                 }
             }
