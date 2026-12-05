@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace QCoop.Sync
 {
-    // One shared coin balance, owned by the host.
+    // One shared balance, owned by the host: coins, and the inventory's keys and mandragoras (Stat != 0).
     //
     // Coins change through many paths (selling, luck procs, chests, coin piles, purchases, upgrades), several inlined,
     // so instead of hooking each one we watch Inventory.Coins every frame:
@@ -19,6 +19,7 @@ namespace QCoop.Sync
         private double _lastBroadcast = double.NaN;
         private float _nextBroadcast;
         private bool _dirty;
+        private bool _merged;      // keys/mandragoras: first balance keeps the higher of the two counts
 
         // client
         private int _seq;
@@ -27,15 +28,45 @@ namespace QCoop.Sync
         // host
         private readonly Dictionary<byte, int> _acked = new Dictionary<byte, int>();
 
-        private static StatFloat Coins()
+        public readonly byte Stat;                  // 0 = coins (own message kinds, as before), else StatDelta/StatBalance
+        private readonly Func<Inventory, double> _get;
+        private readonly Action<Inventory, double> _set;
+
+        public WalletSync() : this(0, inv => inv.Coins.Value, (inv, v) => inv.Coins.Value = (float)v) { }
+
+        public WalletSync(byte stat, Func<Inventory, double> get, Action<Inventory, double> set)
+        {
+            Stat = stat; _get = get; _set = set;
+        }
+
+        // Inventory counters as shared balances (whole numbers).
+        public static WalletSync Keys() => new WalletSync(1, inv => inv.Keys.Value, (inv, v) => inv.Keys.Value = (int)Math.Round(v));
+        public static WalletSync Mandragoras() => new WalletSync(2, inv => inv.Mandragoras.Value, (inv, v) => inv.Mandragoras.Value = (int)Math.Round(v));
+
+        private sealed class Value
+        {
+            private readonly WalletSync _w; private readonly Inventory _inv;
+            public Value(WalletSync w, Inventory inv) { _w = w; _inv = inv; }
+            public double Get() => _w._get(_inv);
+            public void Set(double v) => _w._set(_inv, v);
+        }
+
+        private Value Coins()
         {
             var inv = Game.World?.Inventory;
-            return inv == null ? null : inv.Coins;
+            return inv == null ? null : new Value(this, inv);
+        }
+
+        private void Header(System.IO.BinaryWriter w, GameKind coinKind, GameKind statKind)
+        {
+            if (Stat == 0) w.Write((byte)coinKind);
+            else { w.Write((byte)statKind); w.Write(Stat); }
         }
 
         public void Reset()
         {
             _known = _lastBroadcast = double.NaN;
+            _merged = false;
             _pending.Clear();
             _acked.Clear();
         }
@@ -44,7 +75,7 @@ namespace QCoop.Sync
         {
             var coins = Coins();
             if (coins == null) return;
-            double cur = coins.Value;
+            double cur = coins.Get();
             if (double.IsNaN(_known)) _known = cur;
 
             if (s.Role == Net.Session.Mode.Client)
@@ -54,7 +85,7 @@ namespace QCoop.Sync
                 {
                     int seq = ++_seq;
                     _pending.Add((seq, delta));
-                    s.SendGame(w => { w.Write((byte)GameKind.CoinDelta); w.Write(seq); w.Write(delta); });
+                    s.SendGame(w => { Header(w, GameKind.CoinDelta, GameKind.StatDelta); w.Write(seq); w.Write(delta); });
                 }
                 _known = cur;
             }
@@ -69,7 +100,7 @@ namespace QCoop.Sync
                     _lastBroadcast = cur;
                     s.SendGame(w =>
                     {
-                        w.Write((byte)GameKind.Balance);
+                        Header(w, GameKind.Balance, GameKind.StatBalance);
                         w.Write(cur);
                         w.Write((byte)_acked.Count);
                         foreach (var (id, seq) in _acked) { w.Write(id); w.Write(seq); }
@@ -85,9 +116,8 @@ namespace QCoop.Sync
             double delta = r.ReadDouble();
             var coins = Coins();
             if (coins == null) return;
-            double v = Math.Max(0.0, coins.Value + delta);
-            coins.Value = (float)v;
-            _known = coins.Value;
+            coins.Set(Math.Max(0.0, coins.Get() + delta));
+            _known = coins.Get();
             _acked[from] = seq;
             _dirty = true;
         }
@@ -109,8 +139,15 @@ namespace QCoop.Sync
             foreach (var p in _pending) target += p.delta;
             var coins = Coins();
             if (coins == null) return;
-            if (Math.Abs(coins.Value - target) > 1e-4) coins.Value = (float)Math.Max(0.0, target);
-            _known = coins.Value;
+            if (!_merged)
+            {
+                _merged = true;
+                // Before this version each player had their own keys/mandragoras: keep the higher count. Our surplus
+                // goes to the host as an ordinary delta on the next tick.
+                if (Stat != 0 && coins.Get() > target + 1e-4) { _known = target; return; }
+            }
+            if (Math.Abs(coins.Get() - target) > 1e-4) coins.Set(Math.Max(0.0, target));
+            _known = coins.Get();
         }
     }
 }

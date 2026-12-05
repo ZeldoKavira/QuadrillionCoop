@@ -15,6 +15,8 @@ namespace QCoop.Sync
         Boxes = 10,         // any: byte op + payload, see BoxSync
         Buff = 11,          // any: int BonusType, float value, float duration - a fountain drink
         CarrotHealth = 12,  // any: string managerId, int n, n x (int chunkX, int chunkY, int persistentId, float health)
+        StatDelta = 14,     // client -> host: byte stat (1 keys, 2 mandragoras), int seq, double delta
+        StatBalance = 15,   // host -> all: byte stat, double value, byte n, n x (byte player, int ackedSeq)
         RobotCarry = 13,    // client -> host: byte op, string saveId, Vector3 pos, Quaternion rot (+ release: bool onPlatform, Vector3 platformPos)
     }
 }

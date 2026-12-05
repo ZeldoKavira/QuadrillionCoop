@@ -45,7 +45,7 @@ Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 
 | Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. |
 | Replant lever | Pulling it replants lost carrots for everyone. |
 | Field totals | Carrots sold per field (progress, field completion and its rewards) add up across players. |
-| Coins | One shared wallet. Earning or spending anywhere changes it for everyone. |
+| Coins, keys, mandragoras | One shared wallet, key ring and mandragora count. Earning or spending anywhere changes it for everyone. |
 | Upgrades & tools | Buying an upgrade level or unlocking a tool gives it to everyone. |
 | World | Zones, gates, doors, chests, coin piles, sell points, purchasables, teleports and their stones, safes, field keys, targets, collectables, elevators and hatches, great gates and energy balls, pullable props, befriended cats, fountain cooldowns. |
 | Fountain buffs | Drinking from a fountain gives everyone the same buff for the same time. |

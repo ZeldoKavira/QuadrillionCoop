@@ -21,6 +21,8 @@ namespace QCoop.Sync
         private static byte[] _snapshot;
         private static float _phaseTime;
         private static readonly WalletSync Wallet = new WalletSync();
+        // Shared inventory counters (index = stat id).
+        private static readonly WalletSync[] Stats = { null, WalletSync.Keys(), WalletSync.Mandragoras() };
 
         // host: snapshot in progress
         private static readonly HashSet<byte> _snapshotFor = new HashSet<byte>();
@@ -86,6 +88,7 @@ namespace QCoop.Sync
         {
             CarrotSync.Reset();
             Wallet.Reset();
+            foreach (var st in Stats) st?.Reset();
             WorldState.Reset();
             RobotSync.Reset();
             RobotCarry.Reset();
@@ -117,6 +120,18 @@ namespace QCoop.Sync
                 case GameKind.CoinDelta when !IsClient:
                     if (WorldLoaded) Wallet.OnDelta(from, r);
                     break;
+                case GameKind.StatDelta when !IsClient:
+                {
+                    byte stat = r.ReadByte();
+                    if (WorldLoaded && stat < Stats.Length && Stats[stat] != null) Stats[stat].OnDelta(from, r);
+                    break;
+                }
+                case GameKind.StatBalance when IsClient:
+                {
+                    byte stat = r.ReadByte();
+                    if (_phase == Phase.Ready && stat < Stats.Length && Stats[stat] != null) Stats[stat].OnBalance(_session.LocalId, r);
+                    break;
+                }
                 case GameKind.Balance when IsClient:
                     if (_phase == Phase.Ready) Wallet.OnBalance(_session.LocalId, r);
                     break;
@@ -177,6 +192,7 @@ namespace QCoop.Sync
                 Step("carrot damage", () => CarrotHealthSync.Tick(s));
                 Step("loose carrots", () => { LooseCarrots.ApplyIncoming(); LooseCarrots.Tick(s); });
                 Step("wallet", () => Wallet.Tick(s));
+                Step("keys and mandragoras", () => { foreach (var st in Stats) st?.Tick(s); });
                 Step("world", () => WorldState.Tick(s));
                 Step("boxes", () => BoxSync.Tick(s));
                 Step("buffs", () => BuffSync.Tick(s));
