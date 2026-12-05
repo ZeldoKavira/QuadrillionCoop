@@ -244,6 +244,31 @@ namespace QCoop.Sync
             return size - kept;
         }
 
+        // Carrots lying in this manager's chunks per field id: planted ones and loose (settled) ones.
+        public static void CountByField(CarrotManagerBurst m, int[] planted, int[] loose)
+        {
+            Init();
+            if (_looseOnlyOffset < 0) _looseOnlyOffset = (int)IL2CPP.il2cpp_field_get_offset(IL2CPP.GetIl2CppField(_chunkClass, "LooseOnly"));
+            var chunks = new List<(Vector2Int, IntPtr)>();
+            Chunks(m, chunks);
+            var settled = new Dictionary<int, int>();
+            var slots = new HashSet<int>();
+            foreach (var (_, chunk) in chunks)
+            {
+                int* fields = List<int>(chunk, _fieldIdOffset, out int n);
+                if (fields == null) continue;
+                slots.Clear();
+                if (Settled(chunk, settled)) foreach (var idx in settled.Values) slots.Add(idx);
+                bool looseOnly = *((byte*)chunk + _looseOnlyOffset) != 0;
+                for (int i = 0; i < n; i++)
+                {
+                    int f = fields[i];
+                    if (f < 0 || f >= planted.Length) continue;
+                    if (looseOnly || slots.Contains(i)) loose[f]++; else planted[f]++;
+                }
+            }
+        }
+
         // A chunk's NativeList<T> field: pointer to UnsafeList<T> { T* Ptr; int m_length; ... }.
         private static T* List<T>(IntPtr chunk, int offset, out int length) where T : unmanaged
         {

@@ -400,6 +400,32 @@ namespace QCoop.Dev
                     Plugin.Log.LogInfo($"[dev] find {what}: {added} waypoints");
                     break;
                 }
+                case "fields":
+                {
+                    // Per field: total, sold, pulled, and where the unsold carrots are.
+                    var world = Game.World;
+                    int nf = world.Fields.Count;
+                    var planted = new int[nf]; var loose = new int[nf]; var robots = new int[nf]; var boxes = new int[nf]; var inv = new int[nf];
+                    foreach (var (_, m) in Sync.CarrotSync.Managers()) if (m != null) Sync.ChunkRaw.CountByField(m, planted, loose);
+                    void Add(int[] into, int[] from) { if (from == null) return; for (int i = 0; i < Math.Min(into.Length, from.Length); i++) into[i] += from[i]; }
+                    foreach (var r in world.Robots) if (r != null) Add(robots, r.CollectedCarrotsByField);
+                    foreach (var b in world.CarrotBoxes) if (b != null) Add(boxes, b.CarrotsByField);
+                    Add(inv, world.Inventory.CarrotsByField);
+                    int incomplete = 0;
+                    for (int i = 0; i < nf; i++)
+                    {
+                        var f = world.Fields[i];
+                        if (f == null) continue;
+                        int missing = f.Total - f.Collected;
+                        if (f.IsComplete || missing <= 0) continue;
+                        incomplete++;
+                        int accounted = planted[i] + loose[i] + robots[i] + boxes[i] + inv[i];
+                        string zone = f.Zone != null ? f.Zone.gameObject.name : "?";
+                        Plugin.Log.LogInfo($"[dev] field {zone} / {f.gameObject.name} #{f.Number}: sold {f.Collected}/{f.Total}, {missing} to go - in ground {planted[i]}, loose {loose[i]}, in robots {robots[i]}, in boxes {boxes[i]}, in your inventory {inv[i]}, unaccounted {missing - accounted} (pulled {f.Pulled}) at {f.transform.position.ToString("F0")}");
+                    }
+                    Plugin.Log.LogInfo($"[dev] fields: {nf} total, {incomplete} not complete");
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
