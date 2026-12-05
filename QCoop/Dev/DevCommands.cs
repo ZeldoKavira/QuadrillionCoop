@@ -196,6 +196,35 @@ namespace QCoop.Dev
                 case "coins":
                     Plugin.Log.LogInfo($"[dev] coins={Game.World.Inventory.Coins.Value} carrots sent={Sync.CarrotSync.Sent} recv={Sync.CarrotSync.Received} removed={Sync.CarrotSync.RemovedFromChunks}");
                     break;
+                case "soulcheck":
+                case "soulfix":
+                {
+                    // Souls come only from turning in mandragoras (1 each, at teleport stones, chain stones and teleport
+                    // pedestals) and go only to ultimates. Expected = turned in - spent on ultimates.
+                    int earned = 0, stones = 0, chains = 0, pedestals = 0;
+                    foreach (var t in UnityEngine.Object.FindObjectsByType<TeleportStone>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (t._isActivated) stones++;
+                    foreach (var c in UnityEngine.Object.FindObjectsByType<ChainStone>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (c._isActivated) chains++;
+                    foreach (var p in UnityEngine.Object.FindObjectsByType<TeleportPurchasable>(FindObjectsInactive.Include, FindObjectsSortMode.None)) pedestals += p._mandragoraCount;
+                    earned = stones + chains + pedestals;
+                    float spent = 0f;
+                    var seen = new System.Collections.Generic.HashSet<string>();
+                    var parts = new System.Collections.Generic.List<string>();
+                    foreach (var u in Resources.FindObjectsOfTypeAll<QuadrillionCarrots.Upgrades.Upgrade>())
+                    {
+                        if (u == null || u.Currency != ResourceType.UltimatePoint || !seen.Add(u.Id)) continue;
+                        float c = u.GetUnlockedLevelsCost();
+                        if (c > 0f) { spent += c; parts.Add($"{u.Id}={c}"); }
+                    }
+                    var inv = Game.World.Inventory;
+                    int expected = earned - (int)Math.Round(spent);
+                    Plugin.Log.LogInfo($"[dev] souls: turned in {earned} (stones {stones}, chain stones {chains}, pedestals {pedestals}), spent {spent} on ultimates [{string.Join(", ", parts)}] -> expected {expected}, have {inv.UltimatePoints.Value}");
+                    if (a[0] == "soulfix" && expected > inv.UltimatePoints.Value)
+                    {
+                        Plugin.Log.LogInfo($"[dev] souls: {inv.UltimatePoints.Value} -> {expected}");
+                        inv.UltimatePoints.Value = expected;
+                    }
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
