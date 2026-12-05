@@ -225,6 +225,37 @@ namespace QCoop.Dev
                     }
                     break;
                 }
+                case "mandras":
+                {
+                    // Every mandragora spawn in the world, by zone and field: total, collected, still out, dead.
+                    var spawns = Game.World._mandragoraSpawns;
+                    var rows = new System.Collections.Generic.SortedDictionary<string, int[]>();   // total, collected, awake, dead, sleeping
+                    foreach (var kv in spawns)
+                    {
+                        var sp = kv.Value;
+                        if (sp == null) continue;
+                        var f = sp.Field;
+                        string zone = f != null && f.Zone != null ? f.Zone.gameObject.name : "(no zone)";
+                        string field = f != null ? f.gameObject.name : "(no field)";
+                        float y = sp.State != null ? sp.State.Position.Y : 0f;
+                        string key = $"{zone} / {field} (y~{Math.Round(y / 10) * 10})";
+                        if (!rows.TryGetValue(key, out var c)) rows[key] = c = new int[5];
+                        c[0]++;
+                        var a2 = sp.Actor;
+                        if (sp.State != null && sp.State.Removed) c[1]++;
+                        else if (a2 != null && a2.IsDead) c[3]++;
+                        else if (a2 != null && !a2.IsSleeping) c[2]++;
+                        else c[4]++;
+                    }
+                    int[] t = new int[5];
+                    foreach (var (k, c) in rows)
+                    {
+                        Plugin.Log.LogInfo($"[dev] mandras {k}: {c[0]} total, {c[1]} collected, {c[4]} in the ground, {c[2]} awake, {c[3]} dead");
+                        for (int i = 0; i < 5; i++) t[i] += c[i];
+                    }
+                    Plugin.Log.LogInfo($"[dev] mandras all: {t[0]} total, {t[1]} collected, {t[4]} in the ground, {t[2]} awake, {t[3]} dead; inventory {Game.World.Inventory.Mandragoras.Value}");
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
