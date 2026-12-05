@@ -105,6 +105,8 @@ namespace QCoop.Sync
             Flags(map, "ggate:", save.OpenGreatGates);
             Flags(map, "hatch:", save.OpenElevatorHatches);
             Flags(map, "safe:", LiveSave()?.OpenSafes);
+            // Golden grenade launcher (all targets shattered).
+            if (LiveSave()?.GoldenGrenadeLauncherUnlocked == true) map["golden:launcher"] = "1";
             if (save.CoinPickupProgress != null)
                 foreach (var kv in save.CoinPickupProgress) map["cprog:" + kv.Key] = kv.Value.ToString(Inv);
             if (save.Doors != null)
@@ -221,6 +223,9 @@ namespace QCoop.Sync
         {
             if (Time.unscaledTime < _nextCapture) return;
             _nextCapture = Time.unscaledTime + 2f;     // ~4 ms per capture
+            // All targets shattered (some by the other player) but no golden launcher yet: unlock it the game's way.
+            try { if (LiveSave()?.GoldenGrenadeLauncherUnlocked == false) Game.World?.TryUnlockGoldenGrenadeLauncher(); }
+            catch (Exception e) { Plugin.Log.LogWarning($"Golden launcher check: {e.Message}"); }
 
             Dictionary<string, string> cur;
             try { cur = Capture(); }
@@ -468,6 +473,10 @@ namespace QCoop.Sync
                     }
                     return false;
                 }
+                case "golden":
+                    // The game only checks this when a target is shattered here; the other player shattered the last.
+                    world.TryUnlockGoldenGrenadeLauncher();
+                    return true;
                 case "robot":
                     foreach (var r in world.Robots) if (r != null && r.SaveId == id && !r.IsPurchased) { r.Purchase(); return true; }
                     return false;
