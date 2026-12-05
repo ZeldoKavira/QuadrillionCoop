@@ -24,7 +24,6 @@ namespace QCoop.Sync
         private static readonly Dictionary<IntPtr, string> _idByManager = new Dictionary<IntPtr, string>();
         private static readonly Dictionary<string, CarrotManagerBurst> _managerById = new Dictionary<string, CarrotManagerBurst>();
         private static float _nextFlush;
-        private static int _persistentIdOffset = -1;
 
         public static int Sent, Received, RemovedFromChunks;
 
@@ -34,6 +33,8 @@ namespace QCoop.Sync
             _incoming.Clear();
             _idByManager.Clear();
             _managerById.Clear();
+            _managers.Clear();
+            _managersAt = -100f;
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(CarrotManagerBurst), nameof(CarrotManagerBurst.SaveDugUpCarrot))]
@@ -59,12 +60,30 @@ namespace QCoop.Sync
             return id;
         }
 
-        private static CarrotManagerBurst Find(string id)
+        internal static CarrotManagerBurst Find(string id)
         {
-            if (_managerById.TryGetValue(id, out var m) && m != null) return m;
-            foreach (var mgr in UnityEngine.Object.FindObjectsByType<CarrotManagerBurst>(FindObjectsSortMode.None))
-                if (IdOf(mgr) == id) return mgr;
+            if (_managerById.TryGetValue(id, out var m) && m != null && !m.WasCollected) return m;
+            foreach (var (mid, mgr) in Managers()) if (mid == id) return mgr;
             return null;
+        }
+
+        // The world's carrot managers with their ids, looked up again every 10 s (FindObjectsByType isn't cheap).
+        private static readonly List<(string id, CarrotManagerBurst m)> _managers = new List<(string, CarrotManagerBurst)>();
+        private static float _managersAt = -100f;
+
+        internal static List<(string id, CarrotManagerBurst m)> Managers()
+        {
+            bool stale = Time.unscaledTime - _managersAt > 10f;
+            if (!stale) foreach (var (_, m) in _managers) if (m == null || m.WasCollected) { stale = true; break; }
+            if (!stale) return _managers;
+            _managersAt = Time.unscaledTime;
+            _managers.Clear();
+            foreach (var mgr in UnityEngine.Object.FindObjectsByType<CarrotManagerBurst>(FindObjectsSortMode.None))
+            {
+                var id = IdOf(mgr);
+                if (id != null) _managers.Add((id, mgr));
+            }
+            return _managers;
         }
 
         // ---- network ----
@@ -152,30 +171,22 @@ namespace QCoop.Sync
             return result;
         }
 
+        private static readonly List<(Vector2Int, IntPtr)> _chunkScratch = new List<(Vector2Int, IntPtr)>();
+
         private static unsafe void RemoveFromLoadedChunks(CarrotManagerBurst m, Dictionary<int, int> pids)
         {
-            if (_persistentIdOffset < 0)
-            {
-                var field = IL2CPP.GetIl2CppField(Il2CppClassPointerStore<CarrotManagerBurst.Chunk>.NativeClassPtr, "PersistentId");
-                _persistentIdOffset = (int)IL2CPP.il2cpp_field_get_offset(field);
-            }
-            var chunks = m._chunks;
-            if (chunks == null) return;
+            ChunkRaw.Chunks(m, _chunkScratch);
             var hits = new List<int>();
-            foreach (var chunk in chunks.Values)
+            foreach (var (_, chunkPtr) in _chunkScratch)
             {
-                if (chunk == null) continue;
-                // NativeList<int> is one pointer to an UnsafeList<int> { int* Ptr; int m_length; ... }.
-                var list = *(IntPtr*)((byte*)chunk.Pointer + _persistentIdOffset);
-                if (list == IntPtr.Zero) continue;
-                int* ptr = *(int**)list;
-                int len = *(int*)((byte*)list + 8);
-                if (ptr == null || len <= 0 || len > 10_000_000) continue;
+                int* ptr = ChunkRaw.PersistentIds(chunkPtr, out int len);
+                if (ptr == null || len <= 0) continue;
                 hits.Clear();
                 for (int i = 0; i < len; i++)
                     if (pids.ContainsKey(ptr[i])) hits.Add(i);
                 if (hits.Count == 0) continue;
                 // RemoveAt swaps the last carrot into the hole: go from the highest index down.
+                var chunk = new CarrotManagerBurst.Chunk(chunkPtr);
                 for (int k = hits.Count - 1; k >= 0; k--) chunk.RemoveAt(hits[k]);
                 RemovedFromChunks += hits.Count;
             }

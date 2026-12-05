@@ -11,8 +11,8 @@ namespace QCoop.Sync
     // Loose carrots (dug up, dropped or knocked out and lying on the ground) and the replant lever.
     //
     // A loose carrot that has come to rest sits in its chunk's carrot lists like a planted one, but its index is in
-    // the chunk's _settledSlots (the robots' "loose work" index). Twice a second we read that set for every loaded
-    // chunk and compare with last time (same chunk object only, so streaming in/out isn't mistaken for anything):
+    // the chunk's _settledSlots (the robots' "loose work" index). Twice a second we read that set (from memory, see
+    // ChunkRaw) for every loaded chunk and compare with last time (same chunk object only, so streaming in/out isn't mistaken for anything):
     // new ones are sent with their pose, vanished ones (picked up) as removals.
     //
     // A remote loose carrot is created the way the game restores loose carrots from a save:
@@ -29,12 +29,7 @@ namespace QCoop.Sync
         private static readonly List<(string mgr, int pid, int field, Vector3 pos, Quaternion rot, float scale)> _adds = new List<(string, int, int, Vector3, Quaternion, float)>();
         private static readonly List<(string mgr, int pid)> _removes = new List<(string, int)>();
         private static float _nextPoll;
-        private static Queue<CarrotManagerBurst> _sweepManagers;
-        private static readonly Queue<(string, Vector2Int, CarrotManagerBurst.Chunk, CarrotManagerBurst)> _sweepChunks = new Queue<(string, Vector2Int, CarrotManagerBurst.Chunk, CarrotManagerBurst)>();
         private static readonly HashSet<(string, Vector2Int)> _alive = new HashSet<(string, Vector2Int)>();
-        private static readonly Dictionary<string, List<(int, int, Vector3, Quaternion, float)>> _sweepAdds = new Dictionary<string, List<(int, int, Vector3, Quaternion, float)>>();
-        private static readonly Dictionary<string, List<int>> _sweepRemoves = new Dictionary<string, List<int>>();
-        private static double _sweepMs;
         private static readonly HashSet<int> _expected = new HashSet<int>();     // remote carrots still settling here
         private static bool _replanting;
         private static bool _replantPending;
@@ -44,8 +39,6 @@ namespace QCoop.Sync
         public static void Reset()
         {
             _seen.Clear();
-            _sweepManagers = null;
-            _sweepChunks.Clear();
             _adds.Clear();
             _removes.Clear();
             _replantPending = false;
@@ -72,7 +65,12 @@ namespace QCoop.Sync
 
         // ---- polling ----
 
-        public static void Tick(Net.Session s)
+        private static readonly List<(Vector2Int, IntPtr)> _chunkList = new List<(Vector2Int, IntPtr)>();
+        private static readonly Dictionary<int, int> _loose = new Dictionary<int, int>();
+
+        // Twice a second: every loaded chunk's settled slots, read straight from memory (ChunkRaw) - well under a
+        // millisecond for ~1500 chunks, with no garbage.
+        public static unsafe void Tick(Net.Session s)
         {
             if (_replantPending)
             {
@@ -80,81 +78,72 @@ namespace QCoop.Sync
                 s.SendGame(w => w.Write((byte)GameKind.Replant));
                 _seen.Clear();
             }
-            // The sweep over every loaded chunk (often 1500+) is spread over frames, ~0.5 ms per frame.
+            if (Time.unscaledTime < _nextPoll) return;
+            _nextPoll = Time.unscaledTime + 0.5f;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            if (_sweepManagers == null)
+            _alive.Clear();
+            Dictionary<string, List<(int, int, Vector3, Quaternion, float)>> adds = null;
+            Dictionary<string, List<int>> removes = null;
+            foreach (var (id, m) in CarrotSync.Managers())
             {
-                if (Time.unscaledTime < _nextPoll) return;
-                _nextPoll = Time.unscaledTime + 0.5f;
-                _sweepManagers = new Queue<CarrotManagerBurst>(UnityEngine.Object.FindObjectsByType<CarrotManagerBurst>(FindObjectsSortMode.None));
-                _sweepChunks.Clear();
-                _alive.Clear();
-                _sweepAdds.Clear(); _sweepRemoves.Clear();
-                _sweepMs = 0;
+                if (m == null || m.WasCollected) continue;
+                ChunkRaw.Chunks(m, _chunkList);
+                foreach (var (coord, chunk) in _chunkList)
+                {
+                    var key = (id, coord);
+                    _alive.Add(key);
+                    bool any = ChunkRaw.Settled(chunk, _loose);
+                    bool known = _seen.TryGetValue(key, out var st) && st.Ptr == chunk;
+                    if (!any && known && st.Loose.Count == 0) continue;     // most chunks: nothing loose, nothing was
+                    if (!known)
+                    {
+                        _seen[key] = new ChunkState { Ptr = chunk, Loose = new HashSet<int>(_loose.Keys) };
+                        continue;
+                    }
+                    bool changed = st.Loose.Count != _loose.Count;
+                    foreach (var (pid, index) in _loose)
+                    {
+                        if (st.Loose.Contains(pid)) continue;
+                        changed = true;
+                        if (_expected.Remove(pid)) continue;    // a remote carrot settling here: the sender knows
+                        adds ??= new Dictionary<string, List<(int, int, Vector3, Quaternion, float)>>();
+                        if (!adds.TryGetValue(id, out var a)) adds[id] = a = new List<(int, int, Vector3, Quaternion, float)>();
+                        a.Add(ChunkRaw.Pose(chunk, index, pid));
+                    }
+                    foreach (var pid in st.Loose)
+                    {
+                        if (_loose.ContainsKey(pid)) continue;
+                        changed = true;
+                        // Gone from the settled set: picked up - unless it's still in the chunk (re-planted) or now flying.
+                        if (ChunkRaw.IndexOfPid(chunk, pid) >= 0) continue;
+                        removes ??= new Dictionary<string, List<int>>();
+                        if (!removes.TryGetValue(id, out var r)) removes[id] = r = new List<int>();
+                        r.Add(pid);
+                    }
+                    if (changed) st.Loose = new HashSet<int>(_loose.Keys);
+                }
             }
-            while (sw.Elapsed.TotalMilliseconds < 0.5)
-            {
-                if (_sweepChunks.Count == 0)
-                {
-                    if (_sweepManagers.Count == 0) break;
-                    var m = _sweepManagers.Dequeue();
-                    if (m == null) continue;
-                    var mid = m.Terrain != null ? WorldSaveId.For(m.Terrain) : null;
-                    if (mid == null || m._chunks == null) continue;
-                    foreach (var kv in m._chunks) if (kv.Value != null) _sweepChunks.Enqueue((mid, kv.Key, kv.Value, m));
-                    continue;
-                }
-                var (id, coord, chunk, owner) = _sweepChunks.Dequeue();
-                // Queued in an earlier frame: it may have streamed out since, and its lists are freed then.
-                if (owner == null || !owner._chunks.TryGetValue(coord, out var live) || live == null || live.Pointer != chunk.Pointer) continue;
-                var key = (id, coord);
-                _alive.Add(key);
-                // Most chunks have no loose carrots: skip them without copying their carrot lists.
-                var slots = chunk._settledSlots;
-                int settled = slots == null ? 0 : slots.Count;
-                if (settled == 0 && _seen.TryGetValue(key, out var quiet) && quiet.Ptr == chunk.Pointer && quiet.Loose.Count == 0) continue;
-                var loose = ReadLoose(chunk, out var pids);
-                if (!_seen.TryGetValue(key, out var st) || st.Ptr != chunk.Pointer)
-                {
-                    _seen[key] = new ChunkState { Ptr = chunk.Pointer, Loose = new HashSet<int>(loose.Keys) };
-                    continue;
-                }
-                foreach (var (pid, index) in loose)
-                {
-                    if (st.Loose.Contains(pid)) continue;
-                    if (_expected.Remove(pid)) continue;    // a remote carrot settling here: the sender knows
-                    if (!_sweepAdds.TryGetValue(id, out var a)) _sweepAdds[id] = a = new List<(int, int, Vector3, Quaternion, float)>();
-                    a.Add(Pose(chunk, index, pid));
-                }
-                foreach (var pid in st.Loose)
-                {
-                    if (loose.ContainsKey(pid)) continue;
-                    // Gone from the settled set: picked up - unless it's still in the chunk (re-planted) or now flying.
-                    if (Array.IndexOf(pids, pid) >= 0) continue;
-                    if (!_sweepRemoves.TryGetValue(id, out var r)) _sweepRemoves[id] = r = new List<int>();
-                    r.Add(pid);
-                }
-                st.Loose = new HashSet<int>(loose.Keys);
-            }
-            _sweepMs += sw.Elapsed.TotalMilliseconds;
-            if (_sweepChunks.Count > 0 || _sweepManagers.Count > 0) return;
-            _sweepManagers = null;
 
-            // Sweep done. Forget chunks that streamed out.
-            var gone = new List<(string, Vector2Int)>();
-            foreach (var k in _seen.Keys) if (!_alive.Contains(k)) gone.Add(k);
-            foreach (var k in gone) _seen.Remove(k);
-            LastPollMs = _sweepMs;
+            // Forget chunks that went away.
+            if (_seen.Count > _alive.Count)
+            {
+                var gone = new List<(string, Vector2Int)>();
+                foreach (var k in _seen.Keys) if (!_alive.Contains(k)) gone.Add(k);
+                foreach (var k in gone) _seen.Remove(k);
+            }
+            LastPollMs = sw.Elapsed.TotalMilliseconds;
             Chunks = _alive.Count;
-            var adds = _sweepAdds;
-            var removes = _sweepRemoves;
+            if (adds == null && removes == null) return;
 
-            var managers = new HashSet<string>(adds.Keys);
-            managers.UnionWith(removes.Keys);
+            var managers = new HashSet<string>();
+            if (adds != null) managers.UnionWith(adds.Keys);
+            if (removes != null) managers.UnionWith(removes.Keys);
             foreach (var mgr in managers)
             {
-                adds.TryGetValue(mgr, out var a);
-                removes.TryGetValue(mgr, out var r);
+                List<(int, int, Vector3, Quaternion, float)> a = null;
+                List<int> r = null;
+                adds?.TryGetValue(mgr, out a);
+                removes?.TryGetValue(mgr, out r);
                 a ??= new List<(int, int, Vector3, Quaternion, float)>();
                 r ??= new List<int>();
                 s.SendGame(w =>
@@ -174,37 +163,6 @@ namespace QCoop.Sync
                 });
                 Sent += a.Count + r.Count;
             }
-        }
-
-        // pid -> chunk index for the chunk's settled (loose) carrots; also returns all pids in the chunk.
-        private static Dictionary<int, int> ReadLoose(CarrotManagerBurst.Chunk chunk, out int[] pids)
-        {
-            var result = new Dictionary<int, int>();
-            pids = CarrotSync.ReadIntList(chunk, "PersistentId");
-            var slots = chunk._settledSlots;
-            if (slots == null) return result;
-            foreach (var kv in slots)
-                if (kv.Key >= 0 && kv.Key < pids.Length) result[pids[kv.Key]] = kv.Key;
-            return result;
-        }
-
-        internal static unsafe (int, int, Vector3, Quaternion, float) Pose(CarrotManagerBurst.Chunk chunk, int index, int pid)
-        {
-            var fields = CarrotSync.ReadIntList(chunk, "FieldId");
-            var m = Element<Matrix4x4>(chunk, "Matrices", index);
-            var rot = Element<Quaternion>(chunk, "Rotation", index);
-            var scale = Element<float>(chunk, "Scale", index);
-            return (pid, index < fields.Length ? fields[index] : -1, new Vector3(m.m03, m.m13, m.m23), rot, scale);
-        }
-
-        private static unsafe T Element<T>(CarrotManagerBurst.Chunk chunk, string fieldName, int index) where T : unmanaged
-        {
-            var field = IL2CPP.GetIl2CppField(Il2CppClassPointerStore<CarrotManagerBurst.Chunk>.NativeClassPtr, fieldName);
-            var list = *(IntPtr*)((byte*)chunk.Pointer + (int)IL2CPP.il2cpp_field_get_offset(field));
-            if (list == IntPtr.Zero) return default;
-            T* ptr = *(T**)list;
-            int len = *(int*)((byte*)list + 8);
-            return ptr != null && index < len ? ptr[index] : default;
         }
 
         // ---- remote ----
@@ -227,10 +185,6 @@ namespace QCoop.Sync
         public static void ApplyIncoming()
         {
             if (_adds.Count == 0 && _removes.Count == 0) return;
-            var managers = new Dictionary<string, CarrotManagerBurst>();
-            foreach (var m in UnityEngine.Object.FindObjectsByType<CarrotManagerBurst>(FindObjectsSortMode.None))
-                if (m.Terrain != null) managers[WorldSaveId.For(m.Terrain)] = m;
-
             // The planted carrot must be gone first (normally CarrotSync already did that).
             foreach (var a in _adds) CarrotSync.Enqueue(a.mgr, a.pid, a.field);
             CarrotSync.ApplyIncoming();
@@ -239,7 +193,8 @@ namespace QCoop.Sync
             {
                 foreach (var (mgr, pid, field, pos, rot, scale) in _adds)
                 {
-                    if (!managers.TryGetValue(mgr, out var m)) continue;
+                    var m = CarrotSync.Find(mgr);
+                    if (m == null) continue;
                     try
                     {
                         // Upsert: if we have this carrot lying somewhere already, it moves to the sender's position.
@@ -255,7 +210,8 @@ namespace QCoop.Sync
                 }
                 foreach (var (mgr, pid) in _removes)
                 {
-                    if (!managers.TryGetValue(mgr, out var m)) continue;
+                    var m = CarrotSync.Find(mgr);
+                    if (m == null) continue;
                     try { RemoveLoose(m, mgr, pid); Applied++; }
                     catch (Exception e) { Plugin.Log.LogError($"Loose remove {pid}: {e.Message}"); }
                 }
@@ -273,28 +229,27 @@ namespace QCoop.Sync
             m.ForgetDugUpCarrot(pid);
             if (!m._collectedCarrots.Contains(pid)) return;     // still planted here: not a loose carrot
             // The sweep knows which chunk holds each loose carrot; only scan everything when it doesn't.
+            ChunkRaw.Chunks(m, _chunkList);
             foreach (var (key, st) in _seen)
             {
                 if (key.Item1 != mgr || !st.Loose.Contains(pid)) continue;
-                if (m._chunks.TryGetValue(key.Item2, out var known) && known != null && TryRemove(known, pid))
-                {
-                    st.Loose.Remove(pid);
-                    return;
-                }
+                foreach (var (coord, chunk) in _chunkList)
+                    if (coord == key.Item2 && TryRemove(chunk, pid)) { st.Loose.Remove(pid); return; }
                 break;
             }
-            foreach (var kv in m._chunks)
+            foreach (var (coord, chunk) in _chunkList)
             {
-                if (kv.Value == null || !TryRemove(kv.Value, pid)) continue;
-                if (_seen.TryGetValue((mgr, kv.Key), out var st)) st.Loose.Remove(pid);
+                if (!TryRemove(chunk, pid)) continue;
+                if (_seen.TryGetValue((mgr, coord), out var st)) st.Loose.Remove(pid);
                 return;
             }
         }
 
-        private static bool TryRemove(CarrotManagerBurst.Chunk chunk, int pid)
+        private static bool TryRemove(IntPtr chunkPtr, int pid)
         {
-            int index = Array.IndexOf(CarrotSync.ReadIntList(chunk, "PersistentId"), pid);
+            int index = ChunkRaw.IndexOfPid(chunkPtr, pid);
             if (index < 0) return false;
+            var chunk = new CarrotManagerBurst.Chunk(chunkPtr);
             chunk.RemoveAt(index);
             chunk.RenderCacheDirty = true;
             return true;

@@ -163,7 +163,7 @@ namespace QCoop.Dev
                             for (int j = 0; j < pids.Length; j++)
                                 if (pids[j] == pid)
                                 {
-                                    var pose = Sync.LooseCarrots.Pose(kv.Value, j, pid);
+                                    var pose = Sync.ChunkRaw.Pose(kv.Value.Pointer, j, pid);
                                     where += $" | chunk {kv.Key} idx {j}/{pids.Length} settled={kv.Value._settledSlots.ContainsKey(j)} pos={pose.Item3} scale={pose.Item5} rot={pose.Item4}";
                                 }
                         }

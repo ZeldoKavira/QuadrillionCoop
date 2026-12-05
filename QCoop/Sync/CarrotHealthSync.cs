@@ -113,16 +113,14 @@ namespace QCoop.Sync
         private static unsafe void Apply()
         {
             if (_incoming.Count == 0) return;
-            var managers = new Dictionary<string, CarrotManagerBurst>();
-            foreach (var m in UnityEngine.Object.FindObjectsByType<CarrotManagerBurst>(FindObjectsSortMode.None))
-                if (m.Terrain != null) managers[WorldSaveId.For(m.Terrain)] = m;
             Offsets();
             _applying = true;
             try
             {
                 foreach (var (mgr, coord, pidWanted, value) in _incoming)
                 {
-                    if (!managers.TryGetValue(mgr, out var m) || m._chunks == null) continue;
+                    var m = CarrotSync.Find(mgr);
+                    if (m == null || m._chunks == null) continue;
                     if (!m._chunks.TryGetValue(coord, out var chunk) || chunk == null) continue;
                     float* health = Column<float>(chunk, _healthOffset, out int n);
                     int* pid = Column<int>(chunk, _pidOffset, out int np);
