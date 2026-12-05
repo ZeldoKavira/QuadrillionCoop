@@ -39,6 +39,8 @@ namespace QCoop.Sync
         public static void Reset()
         {
             _seen.Clear();
+            _sweepManager = -1;
+            _sweepAdds = null; _sweepRemoves = null;
             _adds.Clear();
             _removes.Clear();
             _replantPending = false;
@@ -68,8 +70,14 @@ namespace QCoop.Sync
         private static readonly List<(Vector2Int, IntPtr)> _chunkList = new List<(Vector2Int, IntPtr)>();
         private static readonly Dictionary<int, int> _loose = new Dictionary<int, int>();
 
-        // Twice a second: every loaded chunk's settled slots, read straight from memory (ChunkRaw) - well under a
-        // millisecond for ~1500 chunks, with no garbage.
+        // Twice a second: every loaded chunk's settled slots, read straight from memory (ChunkRaw), spread over frames
+        // (about half a millisecond each) so a busy harvest doesn't show up as a hitch.
+        private static int _sweepManager = -1, _sweepChunk;
+        private static Dictionary<string, List<(int, int, Vector3, Quaternion, float)>> _sweepAdds;
+        private static Dictionary<string, List<int>> _sweepRemoves;
+        private static double _sweepMs;
+        private static readonly HashSet<int> _pidSet = new HashSet<int>();
+
         public static unsafe void Tick(Net.Session s)
         {
             if (_replantPending)
@@ -78,20 +86,25 @@ namespace QCoop.Sync
                 s.SendGame(w => w.Write((byte)GameKind.Replant));
                 _seen.Clear();
             }
-            if (Time.unscaledTime < _nextPoll) return;
-            _nextPoll = Time.unscaledTime + 0.5f;
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            _alive.Clear();
-            Dictionary<string, List<(int, int, Vector3, Quaternion, float)>> adds = null;
-            Dictionary<string, List<int>> removes = null;
-            foreach (var (id, m) in CarrotSync.Managers())
+            if (_sweepManager < 0)
             {
-                if (m == null || m.WasCollected) continue;
+                if (Time.unscaledTime < _nextPoll) return;
+                _nextPoll = Time.unscaledTime + 0.5f;
+                _sweepManager = 0; _sweepChunk = 0; _sweepMs = 0;
+                _sweepAdds = null; _sweepRemoves = null;
+            }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var managers = CarrotSync.Managers();
+            while (_sweepManager < managers.Count && sw.Elapsed.TotalMilliseconds < 0.5)
+            {
+                var (id, m) = managers[_sweepManager];
+                if (m == null || m.WasCollected) { _sweepManager++; _sweepChunk = 0; continue; }
+                // Re-read every frame (cheap): chunks may have come or gone since the last slice.
                 ChunkRaw.Chunks(m, _chunkList);
-                foreach (var (coord, chunk) in _chunkList)
+                while (_sweepChunk < _chunkList.Count && sw.Elapsed.TotalMilliseconds < 0.5)
                 {
+                    var (coord, chunk) = _chunkList[_sweepChunk++];
                     var key = (id, coord);
-                    _alive.Add(key);
                     bool any = ChunkRaw.Settled(chunk, _loose);
                     bool known = _seen.TryGetValue(key, out var st) && st.Ptr == chunk;
                     if (!any && known && st.Loose.Count == 0) continue;     // most chunks: nothing loose, nothing was
@@ -106,22 +119,40 @@ namespace QCoop.Sync
                         if (st.Loose.Contains(pid)) continue;
                         changed = true;
                         if (_expected.Remove(pid)) continue;    // a remote carrot settling here: the sender knows
-                        adds ??= new Dictionary<string, List<(int, int, Vector3, Quaternion, float)>>();
-                        if (!adds.TryGetValue(id, out var a)) adds[id] = a = new List<(int, int, Vector3, Quaternion, float)>();
+                        _sweepAdds ??= new Dictionary<string, List<(int, int, Vector3, Quaternion, float)>>();
+                        if (!_sweepAdds.TryGetValue(id, out var a)) _sweepAdds[id] = a = new List<(int, int, Vector3, Quaternion, float)>();
                         a.Add(ChunkRaw.Pose(chunk, index, pid));
                     }
+                    bool pidsRead = false;
                     foreach (var pid in st.Loose)
                     {
                         if (_loose.ContainsKey(pid)) continue;
                         changed = true;
                         // Gone from the settled set: picked up - unless it's still in the chunk (re-planted) or now flying.
-                        if (ChunkRaw.IndexOfPid(chunk, pid) >= 0) continue;
-                        removes ??= new Dictionary<string, List<int>>();
-                        if (!removes.TryGetValue(id, out var r)) removes[id] = r = new List<int>();
+                        if (!pidsRead) { ReadPids(chunk); pidsRead = true; }
+                        if (_pidSet.Contains(pid)) continue;
+                        _sweepRemoves ??= new Dictionary<string, List<int>>();
+                        if (!_sweepRemoves.TryGetValue(id, out var r)) _sweepRemoves[id] = r = new List<int>();
                         r.Add(pid);
                     }
                     if (changed) st.Loose = new HashSet<int>(_loose.Keys);
                 }
+                if (_sweepChunk >= _chunkList.Count) { _sweepManager++; _sweepChunk = 0; }
+            }
+            _sweepMs += sw.Elapsed.TotalMilliseconds;
+            if (_sweepManager < managers.Count) return;
+            _sweepManager = -1;
+            var adds = _sweepAdds;
+            var removes = _sweepRemoves;
+            _sweepAdds = null; _sweepRemoves = null;
+
+            // Which chunks exist now (a fresh, cheap listing).
+            _alive.Clear();
+            foreach (var (id, m) in managers)
+            {
+                if (m == null || m.WasCollected) continue;
+                ChunkRaw.Chunks(m, _chunkList);
+                foreach (var (coord, _) in _chunkList) _alive.Add((id, coord));
             }
 
             // Forget chunks that went away.
@@ -131,14 +162,14 @@ namespace QCoop.Sync
                 foreach (var k in _seen.Keys) if (!_alive.Contains(k)) gone.Add(k);
                 foreach (var k in gone) _seen.Remove(k);
             }
-            LastPollMs = sw.Elapsed.TotalMilliseconds;
+            LastPollMs = _sweepMs;
             Chunks = _alive.Count;
             if (adds == null && removes == null) return;
 
-            var managers = new HashSet<string>();
-            if (adds != null) managers.UnionWith(adds.Keys);
-            if (removes != null) managers.UnionWith(removes.Keys);
-            foreach (var mgr in managers)
+            var changedManagers = new HashSet<string>();
+            if (adds != null) changedManagers.UnionWith(adds.Keys);
+            if (removes != null) changedManagers.UnionWith(removes.Keys);
+            foreach (var mgr in changedManagers)
             {
                 List<(int, int, Vector3, Quaternion, float)> a = null;
                 List<int> r = null;
@@ -243,6 +274,13 @@ namespace QCoop.Sync
                 if (_seen.TryGetValue((mgr, coord), out var st)) st.Loose.Remove(pid);
                 return;
             }
+        }
+
+        private static unsafe void ReadPids(IntPtr chunk)
+        {
+            _pidSet.Clear();
+            int* p = ChunkRaw.PersistentIds(chunk, out int n);
+            for (int i = 0; i < n; i++) _pidSet.Add(p[i]);
         }
 
         private static bool TryRemove(IntPtr chunkPtr, int pid)

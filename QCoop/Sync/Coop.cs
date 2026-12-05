@@ -48,6 +48,8 @@ namespace QCoop.Sync
 
         public static bool IsReadyClient => IsClient && _phase == Phase.Ready;
         private static bool _resendBoxes;
+        // Set while a reloaded copy re-announces players it took over: they already have the world.
+        public static bool Readopting;
 
         public static void Attach(Session s, bool adopted = false, bool clientReady = false)
         {
@@ -59,7 +61,7 @@ namespace QCoop.Sync
             // After a hot reload the box ids start over: the host re-sends its list, a client asks for it.
             _resendBoxes = adopted;
             s.GameMessageReceived += OnGame;
-            s.PlayerJoined += (id, name) => { if (s.Role == Session.Mode.Host) _snapshotFor.Add(id); };
+            s.PlayerJoined += (id, name) => { if (s.Role == Session.Mode.Host && !Readopting) _snapshotFor.Add(id); };
             s.PlayerLeft += id => { if (s.Role == Session.Mode.Host) RobotCarry.OnPlayerLeft(id); };
             s.Ended += _ =>
             {

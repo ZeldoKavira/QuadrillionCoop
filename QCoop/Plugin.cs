@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.18";
+        public const string VERSION = "0.3.19";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -179,7 +179,9 @@ namespace QCoop
                 {
                     var s = Session.Adopt(d);
                     Attach(s, adopted: true, clientReady: d.TryGetValue("ready", out var r) && r is bool b && b);
-                    s.AnnouncePlayers();
+                    Sync.Coop.Readopting = true;
+                    try { s.AnnouncePlayers(); }
+                    finally { Sync.Coop.Readopting = false; }
                     Log.LogInfo($"Kept the co-op session through the reload ({s.Role}, {s.Players.Count} other players)");
                     return true;
                 }
