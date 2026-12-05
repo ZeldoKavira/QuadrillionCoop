@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.45";
+        public const string VERSION = "0.3.46";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -32,6 +32,8 @@ namespace QCoop
         internal static ConfigEntry<bool> ExplosionsSpareLooseCarrots;
         internal static ConfigEntry<bool> MaxedVacuumPullsPlanted;
         internal static ConfigEntry<bool> AutoInstallUpdates;
+        internal static ConfigEntry<bool> ShowWaypoints;
+        internal static ConfigEntry<Key> WaypointKey;
 
         internal static State S;
         private Harmony _harmony;
@@ -58,6 +60,8 @@ namespace QCoop
                 "Once every vacuum upgrade is bought, the vacuum pulls planted carrots as fast as loose ones. Applies right away.");
             AutoInstallUpdates = Config.Bind("General", "AutoInstallUpdates", true,
                 "Install mod updates as soon as the updater finds them, also while playing together (the session carries over). Off = only between sessions or with the update key.");
+            ShowWaypoints = Config.Bind("General", "ShowWaypoints", false, "Show waypoints (light beams and on-screen markers to things to find).");
+            WaypointKey = Config.Bind("General", "WaypointKey", Key.F10, "Shows / hides waypoints.");
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             BringRobotsKey = Config.Bind("General", "BringRobotsKey", Key.F7, "Teleports every robot (bought, awake, not carried) to you, and they work there.");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
@@ -151,6 +155,11 @@ namespace QCoop
             {
                 try { S.Toast.Show(Sync.RobotCommands.Bring(S.Session)); }
                 catch (Exception e) { Log.LogError($"Bring robots: {e}"); }
+            }
+            if (kb != null && kb[WaypointKey.Value].wasPressedThisFrame && !UI.TextBox.AnyFocused)
+            {
+                ShowWaypoints.Value = !ShowWaypoints.Value;
+                S.Toast.Show(ShowWaypoints.Value ? $"Waypoints shown ({UI.Waypoints.Count})" : "Waypoints hidden");
             }
             UI.Waypoints.Tick();
             S.Toast.Watch();

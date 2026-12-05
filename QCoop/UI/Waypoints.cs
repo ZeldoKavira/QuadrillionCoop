@@ -8,7 +8,8 @@ namespace QCoop.UI
 {
     // Waypoints: a tall light beam at a spot plus an on-screen marker with name and distance (pinned to the screen edge
     // when the spot is off-screen or behind you). Shared with the other players. A waypoint goes away when you get
-    // within a few metres of it. Set with the "find" / "waypoint" dev commands.
+    // within a few metres of it. Set with the "find" / "waypoint" dev commands. Hidden unless ShowWaypoints is on
+    // (WaypointKey, F10, toggles it).
     internal static class Waypoints
     {
         private sealed class Point { public Vector3 Pos; public string Label; public GameObject Beam; }
@@ -52,6 +53,7 @@ namespace QCoop.UI
         public static void Tick()
         {
             if (_points.Count == 0) return;
+            bool show = Plugin.ShowWaypoints.Value;
             var me = Players.Avatars.LocalPlayer();
             var mePos = me != null ? me.transform.position : (Vector3?)null;
             for (int i = _points.Count - 1; i >= 0; i--)
@@ -64,7 +66,8 @@ namespace QCoop.UI
                     Plugin.Log.LogInfo($"Waypoint reached: {p.Label}");
                     continue;
                 }
-                if (p.Beam == null) p.Beam = MakeBeam(p.Pos);
+                if (show && p.Beam == null) p.Beam = MakeBeam(p.Pos);
+                else if (!show && p.Beam != null) { UnityEngine.Object.Destroy(p.Beam); p.Beam = null; }
             }
         }
 
@@ -99,7 +102,7 @@ namespace QCoop.UI
 
         public static void OnGUI()
         {
-            if (_points.Count == 0) return;
+            if (_points.Count == 0 || !Plugin.ShowWaypoints.Value) return;
             var cam = Game.Camera;
             if (cam == null) return;
             _style ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
