@@ -52,6 +52,15 @@ namespace QCoop.Dev
             return f.normalized;
         }
 
+        // CoinPile.IsCollected through the wrapper reads wrong; read the backing field like the game's completion count.
+        private static int _coinCollectedOffset = -1;
+        private static unsafe bool CoinCollected(CoinPile pile)
+        {
+            if (_coinCollectedOffset < 0)
+                _coinCollectedOffset = (int)IL2CPP.il2cpp_field_get_offset(IL2CPP.GetIl2CppField(Il2CppClassPointerStore<CoinPile>.NativeClassPtr, "<IsCollected>k__BackingField"));
+            return *((byte*)pile.Pointer + _coinCollectedOffset) != 0;
+        }
+
         private static float F(string v) => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
 
         private static void Run(Plugin.State st, string[] a)
@@ -361,7 +370,7 @@ namespace QCoop.Dev
                         Plugin.Log.LogInfo($"[dev] {kind}: {total} total, {total - left.Count} done, {left.Count} left");
                     }
                     int n = 0; var left = new System.Collections.Generic.List<string>();
-                    foreach (var kv in Game.World._coinPiles) { if (kv.Value == null) continue; n++; if (!kv.Value.IsCollected) left.Add(Where(kv.Value)); }
+                    foreach (var kv in Game.World._coinPiles) { if (kv.Value == null) continue; n++; if (!CoinCollected(kv.Value)) left.Add(Where(kv.Value)); }
                     Report("coin pile", n, left);
                     n = 0; left = new System.Collections.Generic.List<string>();
                     foreach (var kv in Game.World._chests) { if (kv.Value == null) continue; n++; if (!kv.Value.IsOpen) left.Add(Where(kv.Value)); }
@@ -390,8 +399,8 @@ namespace QCoop.Dev
                         foreach (var slot in UnityEngine.Object.FindObjectsByType<ToolPurchaseSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                             if (!slot._isPurchased && (what == "tools" || slot.Tool == tt)) Mark(slot, slot.Tool + " (shop)");
                     }
-                    else if (what == "chests") { foreach (var kv in Game.World._chests) if (kv.Value != null && !kv.Value.IsOpen) Mark(kv.Value, "Chest"); }
-                    else if (what == "coins") { foreach (var kv in Game.World._coinPiles) if (kv.Value != null && !kv.Value.IsCollected) Mark(kv.Value, "Coins"); }
+                    else if (what == "chests") { foreach (var kv in Game.World._chests) if (kv.Value != null && !kv.Value._isOpen) Mark(kv.Value, "Chest"); }
+                    else if (what == "coins") { foreach (var kv in Game.World._coinPiles) if (kv.Value != null && !CoinCollected(kv.Value)) Mark(kv.Value, "Coins"); }
                     else if (what == "targets") { foreach (var kv in Game.World._shatterableTargets) if (kv.Value != null && !kv.Value.IsShattered) Mark(kv.Value, "Target"); }
                     else if (what == "collectables")
                     {
