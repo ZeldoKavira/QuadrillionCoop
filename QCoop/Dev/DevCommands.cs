@@ -322,6 +322,24 @@ namespace QCoop.Dev
                         Plugin.Log.LogInfo($"[dev] tool pickup: {pick.Tool} {(pick._isCollected ? "collected" : "NOT collected")} - {Where(pick)} ({pick.gameObject.name})");
                     break;
                 }
+                case "safe":
+                {
+                    // The safe code (one digit per dial, in order), which field shows each clue, and where the safes are.
+                    var svc = Game.World.Safe;
+                    var digits = new System.Collections.Generic.List<string>();
+                    if (svc != null && svc.Code != null)
+                    {
+                        int n = svc.Code.Cast<Il2CppSystem.Collections.Generic.IReadOnlyCollection<int>>().Count;
+                        for (int i = 0; i < n; i++) digits.Add(svc.Code[i].ToString());
+                    }
+                    Plugin.Log.LogInfo($"[dev] safe code: {string.Join(" ", digits)}");
+                    foreach (var sf in UnityEngine.Object.FindObjectsByType<Safe>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    {
+                        var z = Game.World.Haulers?.ResolveZone(sf.transform.position);
+                        Plugin.Log.LogInfo($"[dev] safe: {(sf.IsOpen ? "open" : "closed")} in {(z != null ? z.gameObject.name : "(no zone)")} at {sf.transform.position.ToString("F0")}");
+                    }
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
