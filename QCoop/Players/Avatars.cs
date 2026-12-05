@@ -212,7 +212,9 @@ namespace QCoop.Players
                 if (ps != null) Object.DestroyImmediate(ps.gameObject);
             model.name = "Model";
             model.transform.SetParent(r.Root.transform, false);
-            // The prefab's own size (~1.75 m) and pivot (at the feet) are right as they are.
+            // Pivot is at the feet. Players are drawn bigger than the real creature (AvatarScale), so nobody mistakes a
+            // friend for a mandragora to catch.
+            model.transform.localScale *= Mathf.Clamp(Plugin.AvatarScale.Value, 0.5f, 4f);
             model.transform.localPosition = Vector3.zero;
             model.transform.localRotation = Quaternion.identity;
             Object.Destroy(holder);
@@ -229,7 +231,7 @@ namespace QCoop.Players
                 r.Animator.Play("Run", 0, 0f);
             }
             int renderers = model.GetComponentsInChildren<Renderer>(true).Length;
-            r.LabelHeight = ModelHeight + 0.35f;
+            r.LabelHeight = ModelHeight * Mathf.Clamp(Plugin.AvatarScale.Value, 0.5f, 4f) + 0.35f;
             Plugin.Log.LogInfo($"Avatar for {r.Name}: {style} ({renderers} renderers, animator {(r.Animator != null ? "on" : "none")})");
             return true;
         }

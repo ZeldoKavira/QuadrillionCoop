@@ -40,7 +40,7 @@ Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 
 
 | Thing | How |
 | --- | --- |
-| Players | Everyone sees everyone else as a walking carrot (the game's mandragora) with a name tag. `AvatarStyle` in the co-op config: Carrot, Robot or Simple. |
+| Players | Everyone sees everyone else as a walking carrot (the game's mandragora) with a name tag. Players are drawn 1.75x the real creature's size so you can tell them apart (`AvatarScale`); `AvatarStyle`: Carrot, Robot or Simple. |
 | Fields | A carrot pulled out of the ground anywhere disappears from the ground everywhere; a partly plucked carrot shows partly plucked for everyone. |
 | Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. |
 | Replant lever | Pulling it replants lost carrots for everyone. |

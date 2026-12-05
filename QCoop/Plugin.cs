@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.12";
+        public const string VERSION = "0.3.13";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -26,6 +26,7 @@ namespace QCoop
         internal static ConfigEntry<Key> LobbyKey;
         internal static ConfigEntry<Key> UpdateKey;
         internal static ConfigEntry<string> AvatarStyle;
+        internal static ConfigEntry<float> AvatarScale;
 
         internal static State S;
         private Harmony _harmony;
@@ -39,6 +40,9 @@ namespace QCoop
             AvatarStyle = Config.Bind("General", "AvatarStyle", "Carrot", new ConfigDescription(
                 "How other players look: Carrot (a walking mandragora), Robot, or Simple (a capsule).",
                 new AcceptableValueList<string>("Carrot", "Robot", "Simple")));
+            AvatarScale = Config.Bind("General", "AvatarScale", 1.75f, new ConfigDescription(
+                "How big other players are drawn compared to the real creature (so they don't look like one).",
+                new AcceptableValueRange<float>(0.5f, 4f)));
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
 
