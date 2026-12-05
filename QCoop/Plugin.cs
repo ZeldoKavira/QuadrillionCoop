@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.42";
+        public const string VERSION = "0.3.43";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -31,6 +31,7 @@ namespace QCoop
         internal static ConfigEntry<bool> HideExplosions;
         internal static ConfigEntry<bool> ExplosionsSpareLooseCarrots;
         internal static ConfigEntry<bool> MaxedVacuumPullsPlanted;
+        internal static ConfigEntry<bool> AutoInstallUpdates;
 
         internal static State S;
         private Harmony _harmony;
@@ -55,6 +56,8 @@ namespace QCoop
                 "Explosive carrots and grenades leave carrots lying on the ground alone (they still dig up planted ones). Applies right away.");
             MaxedVacuumPullsPlanted = Config.Bind("Tweaks", "MaxedVacuumPullsPlanted", true,
                 "Once every vacuum upgrade is bought, the vacuum pulls planted carrots as fast as loose ones. Applies right away.");
+            AutoInstallUpdates = Config.Bind("General", "AutoInstallUpdates", true,
+                "Install mod updates as soon as the updater finds them, also while playing together (the session carries over). Off = only between sessions or with the update key.");
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             BringRobotsKey = Config.Bind("General", "BringRobotsKey", Key.F7, "Teleports every robot (bought, awake, not carried) to you, and they work there.");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
@@ -240,7 +243,8 @@ namespace QCoop
             {
                 TickResume();
                 var s = Session;
-                HotReloader.Hooks.State["qcoop.busy"] = s != null && s.Players.Count > 0 ? "1" : "0";
+                // Updates carry the session over, so with AutoInstallUpdates they don't need to wait for it to end.
+                HotReloader.Hooks.State["qcoop.busy"] = s != null && s.Players.Count > 0 && !AutoInstallUpdates.Value ? "1" : "0";
                 if (s == null) { Sync.Coop.Tick(); return; }
                 long t0 = Perf.Now();
                 s.Tick();
