@@ -136,6 +136,7 @@ namespace QCoop.Sync
             BuffSync.Reset();
             CarrotHealthSync.Reset();
             Reconcile.Reset();
+            AchievementSync.Reset();
             Diag.MandraWatch.Reset();
         }
 
@@ -204,6 +205,9 @@ namespace QCoop.Sync
                 case GameKind.RobotCommand:
                     if (Syncing) RobotCommands.Receive(from, r, _session);
                     break;
+                case GameKind.Achievement:
+                    if (Syncing) AchievementSync.Receive(from, r);
+                    break;
                 case GameKind.Version:
                     OnVersion(from, r.ReadString());
                     break;
@@ -250,6 +254,7 @@ namespace QCoop.Sync
                 Step("loose carrots", () => { LooseCarrots.ApplyIncoming(); LooseCarrots.Tick(s); });
                 Step("reconcile", () => Reconcile.Tick(s));
                 Step("version", TickVersion);
+                Step("achievements and chains", () => AchievementSync.Tick(s));
                 Step("mandragora log", () => Diag.MandraWatch.Tick(s));
                 Step("log forward", () => Diag.LogForward.Flush(s));
                 Step("wallet", () => Wallet.Tick(s));
