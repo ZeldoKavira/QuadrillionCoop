@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using System;
 using System.IO;
 using BepInEx;
@@ -428,13 +429,21 @@ namespace QCoop.Dev
                 }
                 case "completion":
                 {
-                    // The end screen's numbers, from the game's own WorldService.CaptureCompletionProgress.
+                    // The end screen's numbers, from the game's own WorldService.CaptureCompletionProgress. Its fields are
+                    // value tuples, which the generated wrapper reads wrongly: read them by offset.
                     var c = Game.World.CaptureCompletionProgress();
-                    string P(long a1, long b1) => $"{a1}/{b1}{(b1 > 0 ? $" ({100.0 * a1 / b1:0.##}%)" : "")}";
-                    Plugin.Log.LogInfo($"[dev] completion carrots {P(c.Carrots.Item1, c.Carrots.Item2)}");
-                    Plugin.Log.LogInfo($"[dev] completion fields {P(c.Fields.Item1, c.Fields.Item2)}, zones {P(c.Zones.Item1, c.Zones.Item2)}, sell points {P(c.SellPoints.Item1, c.SellPoints.Item2)}");
-                    Plugin.Log.LogInfo($"[dev] completion chests {P(c.Chests.Item1, c.Chests.Item2)}, coin piles {P(c.CoinPiles.Item1, c.CoinPiles.Item2)}, collectables {P(c.Collectables.Item1, c.Collectables.Item2)}, targets {P(c.Targets.Item1, c.Targets.Item2)}");
-                    Plugin.Log.LogInfo($"[dev] completion tools {P(c.Tools.Item1, c.Tools.Item2)}, upgrades {P(c.Upgrades.Item1, c.Upgrades.Item2)}, robots {P(c.Robots.Item1, c.Robots.Item2)}");
+                    var cls = IL2CPP.il2cpp_object_get_class(c.Pointer);
+                    unsafe string Pair(string name, bool isLong)
+                    {
+                        var f = IL2CPP.il2cpp_class_get_field_from_name(cls, name);
+                        if (f == IntPtr.Zero) return "?";
+                        byte* at = (byte*)c.Pointer + (int)IL2CPP.il2cpp_field_get_offset(f);
+                        long a1 = isLong ? *(long*)at : *(int*)at, b1 = isLong ? *(long*)(at + 8) : *(int*)(at + 4);
+                        return $"{a1:N0}/{b1:N0}{(b1 > 0 ? $" ({100.0 * a1 / b1:0.##}%)" : "")}";
+                    }
+                    Plugin.Log.LogInfo($"[dev] completion carrots {Pair("Carrots", true)}");
+                    foreach (var n in new[] { "Fields", "Zones", "SellPoints", "Chests", "CoinPiles", "Collectables", "Targets", "Tools", "Upgrades", "Robots" })
+                        Plugin.Log.LogInfo($"[dev] completion {n} {Pair(n, false)}");
                     break;
                 }
                 case "stats":
