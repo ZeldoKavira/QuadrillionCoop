@@ -132,7 +132,7 @@ namespace QCoop.Sync
             EnsureStarted(s);
             ApplyIncoming(s);
             if (Time.unscaledTime < _nextTick) return;
-            _nextTick = Time.unscaledTime + 0.1f;
+            _nextTick = Time.unscaledTime + 0.05f;     // 20/s
             // A client names nothing until it has the host's list.
             if (s.Role == Net.Session.Mode.Client && !_haveList) return;
 

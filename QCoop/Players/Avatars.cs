@@ -8,8 +8,8 @@ namespace QCoop.Players
     // Sends our player's pose ~20 times a second and draws everyone else as a simple coloured figure with a name tag.
     internal sealed class Avatars
     {
-        private const float SendInterval = 0.05f;
-        private const float InterpDelay = 0.1f;     // render remote players this far in the past, between two samples
+        private const float SendInterval = 1f / 40f;  // 40 updates a second (LAN)
+        private const float InterpDelay = 0.075f;     // render remote players this far in the past, between two samples
 
         private struct Sample
         {
@@ -28,6 +28,8 @@ namespace QCoop.Players
             public float LabelHeight = 2.15f;
             public Vector3 LastPos;
             public float Speed;
+            public float ClockOffset;
+            public bool HasClock;
             public Vector3 Position;
             public bool HasPose;
             public byte Flags;
@@ -106,6 +108,7 @@ namespace QCoop.Players
                     {
                         w.Write(pos.x); w.Write(pos.y); w.Write(pos.z);
                         w.Write(yaw); w.Write(pitch); w.Write(flags);
+                        w.Write(Time.unscaledTime);     // sender clock: lets the receiver space samples evenly
                     });
                 }
             }
@@ -123,8 +126,20 @@ namespace QCoop.Players
                 Flags = r.ReadByte(),
             };
             if (!_remotes.TryGetValue(id, out var remote)) _remotes[id] = remote = new Remote { Name = "Player " + id };
+            // TCP can deliver updates in bursts; placing samples by the sender's clock (mapped onto ours) instead of
+            // by arrival keeps the motion even. Older versions don't send the clock: fall back to arrival time.
+            if (r.BaseStream.Length - r.BaseStream.Position >= 4)
+            {
+                float sent = r.ReadSingle();
+                float offset = Time.unscaledTime - sent;
+                // The smallest offset seen is the least delayed packet; let it creep up slowly in case clocks drift.
+                remote.ClockOffset = remote.HasClock ? Mathf.Min(offset, remote.ClockOffset + 0.0005f) : offset;
+                remote.HasClock = true;
+                s.Time = sent + remote.ClockOffset;
+                if (remote.Samples.Count > 0 && s.Time <= remote.Samples[remote.Samples.Count - 1].Time) return;   // late duplicate
+            }
             remote.Samples.Add(s);
-            if (remote.Samples.Count > 20) remote.Samples.RemoveAt(0);
+            if (remote.Samples.Count > 40) remote.Samples.RemoveAt(0);
         }
 
         // ---- drawing ----

@@ -6,7 +6,7 @@ using UnityEngine;
 namespace QCoop.Sync
 {
     // Robots work in the host's game only (HostOnly pauses their AI on clients). The host streams where each robot is
-    // 10 times a second; clients move their paused copies there (NavMeshAgent off, so it doesn't pull them back), with
+    // 20 times a second; clients move their paused copies there (NavMeshAgent off, so it doesn't pull them back), with
     // a little smoothing.
     internal static class RobotSync
     {
@@ -25,7 +25,7 @@ namespace QCoop.Sync
         public static void HostTick(Net.Session s)
         {
             if (Time.unscaledTime < _nextSend) return;
-            _nextSend = Time.unscaledTime + 0.1f;
+            _nextSend = Time.unscaledTime + 0.05f;     // 20/s
             var robots = QuadrillionCarrots.Game.World?.Robots;
             if (robots == null || robots.Count == 0) return;
             var list = new List<Robot>();
@@ -63,7 +63,7 @@ namespace QCoop.Sync
         {
             if (_targets.Count == 0) return;
             if (_bySaveId.Count == 0 || Time.frameCount % 120 == 0) Index();
-            float k = 1f - Mathf.Exp(-Time.unscaledDeltaTime * 12f);
+            float k = 1f - Mathf.Exp(-Time.unscaledDeltaTime * 18f);
             foreach (var (id, target) in _targets)
             {
                 if (!_bySaveId.TryGetValue(id, out var robot) || robot == null) continue;
