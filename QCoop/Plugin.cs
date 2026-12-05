@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.39";
+        public const string VERSION = "0.3.40";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -30,6 +30,7 @@ namespace QCoop
         internal static ConfigEntry<float> AvatarScale;
         internal static ConfigEntry<bool> HideExplosions;
         internal static ConfigEntry<bool> ExplosionsSpareLooseCarrots;
+        internal static ConfigEntry<bool> MaxedVacuumPullsPlanted;
 
         internal static State S;
         private Harmony _harmony;
@@ -52,6 +53,8 @@ namespace QCoop
                 "Don't show the blast animation of explosive carrots and grenades (sound and knock-back stay). Applies right away.");
             ExplosionsSpareLooseCarrots = Config.Bind("Effects", "ExplosionsSpareLooseCarrots", true,
                 "Explosive carrots and grenades leave carrots lying on the ground alone (they still dig up planted ones). Applies right away.");
+            MaxedVacuumPullsPlanted = Config.Bind("Tweaks", "MaxedVacuumPullsPlanted", true,
+                "Once every vacuum upgrade is bought, the vacuum pulls planted carrots as fast as loose ones. Applies right away.");
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             BringRobotsKey = Config.Bind("General", "BringRobotsKey", Key.F7, "Teleports every robot (bought, awake, not carried) to you, and they work there.");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
@@ -131,6 +134,7 @@ namespace QCoop
         {
             Perf.BeginUpdate();
             Tweaks.Effects.FrameReset();
+            if (Sync.Coop.WorldLoaded) Tweaks.VacuumBoost.Tick();
             WatchConfig();
             var kb = Keyboard.current;
             if (kb != null && kb[LobbyKey.Value].wasPressedThisFrame) S.Lobby.Toggle();

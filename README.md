@@ -41,7 +41,7 @@ Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 
 | Thing | How |
 | --- | --- |
 | Players | Everyone sees everyone else as a walking carrot (the game's mandragora) with a name tag. Players are drawn 3x the real creature's size so you can tell them apart (`AvatarSize`); `AvatarStyle`: Carrot, Robot or Simple. |
-| Explosions (optional) | `HideExplosions = true` in the `[Effects]` section of `BepInEx/config/zeldo.quadrillioncarrots.coop.cfg` hides the blast animation of explosive carrots and grenades (sound and knock-back stay). `ExplosionsSpareLooseCarrots` (on by default) keeps explosions from throwing carrots that lie on the ground. Each player sets these for themselves. |
+| Explosions (optional) | `HideExplosions = true` in the `[Effects]` section of `BepInEx/config/zeldo.quadrillioncarrots.coop.cfg` hides the blast animation of explosive carrots and grenades (sound and knock-back stay). `ExplosionsSpareLooseCarrots` (on by default) keeps explosions from throwing carrots that lie on the ground. `MaxedVacuumPullsPlanted` (`[Tweaks]`, on by default): once every vacuum upgrade is bought, planted carrots go into the vacuum as fast as loose ones. Each player sets these for themselves. |
 | Fields | A carrot pulled out of the ground anywhere disappears from the ground everywhere; a partly plucked carrot shows partly plucked for everyone. |
 | Loose carrots | Carrots lying on the ground (dug up, dropped, knocked loose) appear for everyone; picking one up removes it everywhere. Every 10 s the games compare their fields and loose carrots and fix any difference. |
 | Replant lever | Pulling it replants lost carrots for everyone. |
