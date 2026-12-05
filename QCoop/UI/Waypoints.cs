@@ -21,6 +21,23 @@ namespace QCoop.UI
 
         public static int Count => _points.Count;
 
+        // Hot reload: hand the list to the next copy (its beams are rebuilt by Tick).
+        private const string HandoverKey = "qcoop.waypoints";
+
+        public static void SaveForReload()
+        {
+            var list = new List<(Vector3, string)>();
+            foreach (var p in _points) list.Add((p.Pos, p.Label));
+            AppDomain.CurrentDomain.SetData(HandoverKey, list);
+        }
+
+        public static void RestoreAfterReload()
+        {
+            if (AppDomain.CurrentDomain.GetData(HandoverKey) is List<(Vector3, string)> list)
+                foreach (var (pos, label) in list) _points.Add(new Point { Pos = pos, Label = label });
+            AppDomain.CurrentDomain.SetData(HandoverKey, null);
+        }
+
         public static void Add(Vector3 pos, string label, bool share = true)
         {
             foreach (var p in _points) if ((p.Pos - pos).sqrMagnitude < 1f) return;
