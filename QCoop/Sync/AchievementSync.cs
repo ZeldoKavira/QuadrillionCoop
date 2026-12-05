@@ -23,16 +23,19 @@ namespace QCoop.Sync
         private enum Op : byte { Unlocked = 0, List = 1 }
 
         private static bool _applying, _listSent;
+        // Achievements already announced (or known) this session: the game calls Unlock again and again for ones it
+        // re-confirms, so only the first unlock of each goes out.
+        private static readonly HashSet<string> _announced = new HashSet<string>();
         private static float _nextChains;
 
-        public static void Reset() { _listSent = false; }
+        public static void Reset() { _listSent = false; _announced.Clear(); }
 
         private static void Header(BinaryWriter w, Op op) { w.Write((byte)GameKind.Achievement); w.Write((byte)op); }
 
         [HarmonyPostfix, HarmonyPatch(typeof(AchievementService), nameof(AchievementService.Unlock))]
         private static void UnlockPostfix(string uid)
         {
-            if (_applying || !Coop.Syncing || string.IsNullOrEmpty(uid)) return;
+            if (_applying || !Coop.Syncing || string.IsNullOrEmpty(uid) || !_announced.Add(uid)) return;
             Coop.Session?.SendGame(w => { Header(w, Op.Unlocked); w.Write(uid); });
             Plugin.Log.LogInfo($"[achievement] unlocked {uid} - sent");
         }
@@ -57,6 +60,7 @@ namespace QCoop.Sync
             {
                 _listSent = true;
                 var have = Unlocked();
+                _announced.UnionWith(have);      // the list covers these
                 s.SendGame(w => { Header(w, Op.List); w.Write(have.Count); foreach (var uid in have) w.Write(uid); });
             }
             if (Time.unscaledTime >= _nextChains)
@@ -83,6 +87,7 @@ namespace QCoop.Sync
             {
                 foreach (var uid in uids)
                 {
+                    _announced.Add(uid);
                     if (have.Contains(uid)) continue;
                     service.Unlock(uid);
                     Plugin.Log.LogInfo($"[achievement] {uid} unlocked (earned by player {from})");
