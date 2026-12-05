@@ -286,7 +286,7 @@ namespace QCoop.Players
         // (renders magenta). Use a URP shader if one is in the build, else copy a material the game itself renders with.
         private static Material _base;
 
-        private static Material BaseMaterial()
+        internal static Material BaseMaterial()
         {
             if (_base != null) return _base;
             foreach (var name in new[] { "Universal Render Pipeline/Lit", "Universal Render Pipeline/Simple Lit", "Universal Render Pipeline/Unlit" })

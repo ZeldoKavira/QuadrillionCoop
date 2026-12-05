@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.44";
+        public const string VERSION = "0.3.45";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -152,6 +152,7 @@ namespace QCoop
                 try { S.Toast.Show(Sync.RobotCommands.Bring(S.Session)); }
                 catch (Exception e) { Log.LogError($"Bring robots: {e}"); }
             }
+            UI.Waypoints.Tick();
             S.Toast.Watch();
             UI.TextBox.Tick();
             S.Tick();
@@ -165,6 +166,7 @@ namespace QCoop
         {
             long t0 = Perf.Now();
             S.Avatars.OnGUI();
+            UI.Waypoints.OnGUI();
             S.Toast.OnGUI();
             S.Lobby.OnGUI(S);
             Perf.Add("gui", t0);
@@ -299,6 +301,7 @@ namespace QCoop
                 }
                 if (!handedOver) Session?.End("Mod reloaded");
                 Sync.Coop.Dispose();
+                UI.Waypoints.Clear(share: false);
                 Avatars.Clear();
                 Discovery.Dispose();
                 if (Lobby.Visible) Lobby.Toggle();

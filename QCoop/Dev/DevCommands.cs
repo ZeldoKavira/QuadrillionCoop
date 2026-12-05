@@ -51,6 +51,8 @@ namespace QCoop.Dev
             return f.normalized;
         }
 
+        private static float F(string v) => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
+
         private static void Run(Plugin.State st, string[] a)
         {
             Plugin.Log.LogInfo($"[dev] > {string.Join(' ', a)}");
@@ -367,6 +369,35 @@ namespace QCoop.Dev
                     foreach (var c in UnityEngine.Object.FindObjectsByType<Collectable>(FindObjectsInactive.Include, FindObjectsSortMode.None)) { n++; if (!c.IsCollected) left.Add(Where(c)); }
                     Report("collectable", n, left);
                     Plugin.Log.LogInfo($"[dev] you are at ({mePos.x:F0}, {mePos.y:F0}, {mePos.z:F0})");
+                    break;
+                }
+                case "waypoint":
+                    // waypoint x y z label...  |  waypoint clear
+                    if (a.Length > 1 && a[1] == "clear") { UI.Waypoints.Clear(); break; }
+                    UI.Waypoints.Add(new Vector3(F(a[1]), F(a[2]), F(a[3])), a.Length > 4 ? string.Join(' ', a, 4, a.Length - 4) : "Here");
+                    break;
+                case "find":
+                {
+                    // find <tool type> | tools | chests | coins | targets | collectables  -> waypoints on what's left
+                    string what = a.Length > 1 ? a[1].ToLowerInvariant() : "";
+                    int added = 0;
+                    void Mark(Component c, string label) { UI.Waypoints.Add(c.transform.position, label); added++; }
+                    if (Enum.TryParse<ToolType>(what, true, out var tt) || what == "tools")
+                    {
+                        foreach (var pick in UnityEngine.Object.FindObjectsByType<ToolPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                            if (!pick._isCollected && (what == "tools" || pick.Tool == tt)) Mark(pick, pick.Tool.ToString());
+                        foreach (var slot in UnityEngine.Object.FindObjectsByType<ToolPurchaseSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                            if (!slot._isPurchased && (what == "tools" || slot.Tool == tt)) Mark(slot, slot.Tool + " (shop)");
+                    }
+                    else if (what == "chests") { foreach (var kv in Game.World._chests) if (kv.Value != null && !kv.Value.IsOpen) Mark(kv.Value, "Chest"); }
+                    else if (what == "coins") { foreach (var kv in Game.World._coinPiles) if (kv.Value != null && !kv.Value.IsCollected) Mark(kv.Value, "Coins"); }
+                    else if (what == "targets") { foreach (var kv in Game.World._shatterableTargets) if (kv.Value != null && !kv.Value.IsShattered) Mark(kv.Value, "Target"); }
+                    else if (what == "collectables")
+                    {
+                        foreach (var c in UnityEngine.Object.FindObjectsByType<Collectable>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                            if (!c.IsCollected) Mark(c, "Collectable");
+                    }
+                    Plugin.Log.LogInfo($"[dev] find {what}: {added} waypoints");
                     break;
                 }
                 case "stats":

@@ -22,6 +22,7 @@ namespace QCoop.Sync
         Log = 18,           // client -> host: string line for the host's log (diagnostics)
         RobotCommand = 19,  // any: byte op (0 beacon placed, 1 bring robots - to the host), Vector3 position
         Achievement = 20,   // any: byte op (0 unlocked: string uid, 1 list: int n, n x uid)
+        Waypoint = 21,      // any: byte op (0 add: Vector3, string label; 1 clear)
         RobotCarry = 13,    // client -> host: byte op, string saveId, Vector3 pos, Quaternion rot (+ release: bool onPlatform, Vector3 platformPos)
     }
 }

@@ -208,6 +208,9 @@ namespace QCoop.Sync
                 case GameKind.Achievement:
                     if (Syncing) AchievementSync.Receive(from, r);
                     break;
+                case GameKind.Waypoint:
+                    UI.Waypoints.Receive(r);
+                    break;
                 case GameKind.Version:
                     OnVersion(from, r.ReadString());
                     break;
