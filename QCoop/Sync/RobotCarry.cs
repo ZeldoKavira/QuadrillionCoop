@@ -247,6 +247,14 @@ namespace QCoop.Sync
                 }
             }
             catch (Exception e) { Plugin.Log.LogWarning($"Putting down robot {id} failed: {e.Message}"); }
+            // The game's own put-down (Robot.TryPlace) also makes the robot work in the area it lands in; without this
+            // it keeps walking back to its old area.
+            try
+            {
+                var zone = Game.World?.Haulers?.ResolveZone(pos);
+                if (zone != null) robot.AssignWorkZone(zone, pos);
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"Robot {id}: work area not updated: {e.Message}"); }
             if (r?.Hand != null) UnityEngine.Object.Destroy(r.Hand);
             Plugin.Log.LogInfo($"Robot {id} put down by the other player{(platform != null ? " on a platform" : "")}");
         }
