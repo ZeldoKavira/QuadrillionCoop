@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.46";
+        public const string VERSION = "0.3.47";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -141,7 +141,11 @@ namespace QCoop
         {
             Perf.BeginUpdate();
             Tweaks.Effects.FrameReset();
-            if (Sync.Coop.WorldLoaded) Tweaks.VacuumBoost.Tick();
+            if (Sync.Coop.WorldLoaded)
+            {
+                Tweaks.VacuumBoost.Tick();
+                Tweaks.FlyingCollectorFix.Tick();
+            }
             WatchConfig();
             var kb = Keyboard.current;
             if (kb != null && kb[LobbyKey.Value].wasPressedThisFrame) S.Lobby.Toggle();
