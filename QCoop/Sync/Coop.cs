@@ -135,6 +135,7 @@ namespace QCoop.Sync
             BuffSync.Reset();
             CarrotHealthSync.Reset();
             Reconcile.Reset();
+            Diag.MandraWatch.Reset();
         }
 
         private static void SetPhase(Phase p)
@@ -192,6 +193,13 @@ namespace QCoop.Sync
                 case GameKind.Buff:
                     BuffSync.Receive(from, r);
                     break;
+                case GameKind.Log when !IsClient:
+                {
+                    string line = r.ReadString();
+                    string name = _session.Players.TryGetValue(from, out var n) ? n : "player " + from;
+                    Plugin.Log.LogInfo($"[from {name}] {line}");
+                    break;
+                }
                 case GameKind.Version:
                     OnVersion(from, r.ReadString());
                     break;
@@ -238,6 +246,7 @@ namespace QCoop.Sync
                 Step("loose carrots", () => { LooseCarrots.ApplyIncoming(); LooseCarrots.Tick(s); });
                 Step("reconcile", () => Reconcile.Tick(s));
                 Step("version", TickVersion);
+                Step("mandragora log", () => Diag.MandraWatch.Tick(s));
                 Step("wallet", () => Wallet.Tick(s));
                 Step("keys and mandragoras", () => { foreach (var st in Stats) st?.Tick(s); });
                 Step("world", () => WorldState.Tick(s));

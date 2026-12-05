@@ -412,6 +412,7 @@ namespace QCoop.Sync
                 {
                     if (!world._mandragoraSpawns.TryGetValue(id, out var spawn) || spawn == null) return false;
                     spawn.State.Removed = true;
+                    Diag.MandraWatch.RemovedBySync.Add(id);
                     var actor = spawn.Actor;
                     // A live actor's own state wins at save time: hide it and detach it from the spawn.
                     if (actor != null) { actor.gameObject.SetActive(false); spawn.Actor = null; }

@@ -19,6 +19,7 @@ namespace QCoop.Sync
         StatBalance = 15,   // host -> all: byte stat, double value, byte n, n x (byte player, int ackedSeq)
         Reconcile = 16,     // any: byte op, string managerId, ... - see Reconcile
         Version = 17,       // any: string mod version - sent on attach; an older side updates itself
+        Log = 18,           // client -> host: string line for the host's log (diagnostics)
         RobotCarry = 13,    // client -> host: byte op, string saveId, Vector3 pos, Quaternion rot (+ release: bool onPlatform, Vector3 platformPos)
     }
 }
