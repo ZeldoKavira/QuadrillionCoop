@@ -17,6 +17,7 @@ namespace QCoop.Sync
         private enum Phase { Idle, WaitSnapshot, ToMenu, Loading, Ready, Restoring }
 
         private static Session _session;
+        public static Session Session => _session;
         private static Phase _phase;
         private static byte[] _snapshot;
         private static float _phaseTime;
@@ -200,6 +201,9 @@ namespace QCoop.Sync
                     Plugin.Log.LogMessage($"[from {name}] {line}");
                     break;
                 }
+                case GameKind.RobotCommand:
+                    if (Syncing) RobotCommands.Receive(from, r, _session);
+                    break;
                 case GameKind.Version:
                     OnVersion(from, r.ReadString());
                     break;

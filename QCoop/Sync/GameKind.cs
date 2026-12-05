@@ -20,6 +20,7 @@ namespace QCoop.Sync
         Reconcile = 16,     // any: byte op, string managerId, ... - see Reconcile
         Version = 17,       // any: string mod version - sent on attach; an older side updates itself
         Log = 18,           // client -> host: string line for the host's log (diagnostics)
+        RobotCommand = 19,  // any: byte op (0 beacon placed, 1 bring robots - to the host), Vector3 position
         RobotCarry = 13,    // client -> host: byte op, string saveId, Vector3 pos, Quaternion rot (+ release: bool onPlatform, Vector3 platformPos)
     }
 }

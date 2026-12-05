@@ -18,13 +18,14 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.33";
+        public const string VERSION = "0.3.34";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
         internal static ConfigEntry<int> Port;
         internal static ConfigEntry<Key> LobbyKey;
         internal static ConfigEntry<Key> UpdateKey;
+        internal static ConfigEntry<Key> BringRobotsKey;
         internal static ConfigEntry<string> AvatarStyle;
         internal static ConfigEntry<float> AvatarScale;
         internal static ConfigEntry<bool> HideExplosions;
@@ -52,6 +53,7 @@ namespace QCoop
             ExplosionsSpareLooseCarrots = Config.Bind("Effects", "ExplosionsSpareLooseCarrots", true,
                 "Explosive carrots and grenades leave carrots lying on the ground alone (they still dig up planted ones). Applies right away.");
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
+            BringRobotsKey = Config.Bind("General", "BringRobotsKey", Key.F7, "Teleports every robot (bought, awake, not carried) to you, and they work there.");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
             _config = Config;
 
@@ -62,7 +64,7 @@ namespace QCoop
             BepInEx.Logging.Logger.Listeners.Add(_logForward);
             _harmony = new Harmony(GUID);
             // One group failing (e.g. after a game update) must not stop the others or the mod.
-            foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync), typeof(Sync.CarrotHealthSync), typeof(Sync.RobotCarry), typeof(Tweaks.Effects) })
+            foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync), typeof(Sync.CarrotHealthSync), typeof(Sync.RobotCarry), typeof(Tweaks.Effects), typeof(Sync.RobotCommands) })
             {
                 try { _harmony.PatchAll(t); }
                 catch (Exception e) { Log.LogError($"Patching {t.Name} failed, that part won't sync: {e.Message}"); }
@@ -137,6 +139,11 @@ namespace QCoop
                 HotReloader.Hooks.State["qcoop.forceUpdate"] = "1";
                 HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";
                 S.Toast.Asked();
+            }
+            if (kb != null && kb[BringRobotsKey.Value].wasPressedThisFrame && !UI.TextBox.AnyFocused && Sync.Coop.WorldLoaded)
+            {
+                try { S.Toast.Show(Sync.RobotCommands.Bring(S.Session)); }
+                catch (Exception e) { Log.LogError($"Bring robots: {e}"); }
             }
             S.Toast.Watch();
             UI.TextBox.Tick();
