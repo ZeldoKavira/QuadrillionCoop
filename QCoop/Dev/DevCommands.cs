@@ -426,6 +426,17 @@ namespace QCoop.Dev
                     Plugin.Log.LogInfo($"[dev] fields: {nf} total, {incomplete} not complete");
                     break;
                 }
+                case "completion":
+                {
+                    // The end screen's numbers, from the game's own WorldService.CaptureCompletionProgress.
+                    var c = Game.World.CaptureCompletionProgress();
+                    string P(long a1, long b1) => $"{a1}/{b1}{(b1 > 0 ? $" ({100.0 * a1 / b1:0.##}%)" : "")}";
+                    Plugin.Log.LogInfo($"[dev] completion carrots {P(c.Carrots.Item1, c.Carrots.Item2)}");
+                    Plugin.Log.LogInfo($"[dev] completion fields {P(c.Fields.Item1, c.Fields.Item2)}, zones {P(c.Zones.Item1, c.Zones.Item2)}, sell points {P(c.SellPoints.Item1, c.SellPoints.Item2)}");
+                    Plugin.Log.LogInfo($"[dev] completion chests {P(c.Chests.Item1, c.Chests.Item2)}, coin piles {P(c.CoinPiles.Item1, c.CoinPiles.Item2)}, collectables {P(c.Collectables.Item1, c.Collectables.Item2)}, targets {P(c.Targets.Item1, c.Targets.Item2)}");
+                    Plugin.Log.LogInfo($"[dev] completion tools {P(c.Tools.Item1, c.Tools.Item2)}, upgrades {P(c.Upgrades.Item1, c.Upgrades.Item2)}, robots {P(c.Robots.Item1, c.Robots.Item2)}");
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
