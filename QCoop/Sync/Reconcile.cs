@@ -198,7 +198,8 @@ namespace QCoop.Sync
                 {
                     var pids = ReadPids(r);
                     int sent = LooseCarrots.SendAdds(s, mgr, pids, from);
-                    Plugin.Log.LogInfo($"[reconcile] {mgr}: sent player {from} {sent} loose carrots it was missing");
+                    if (sent > 0 || pids.Count > 0)
+                        Plugin.Log.LogInfo($"[reconcile] {mgr}: player {from} was missing {pids.Count} loose carrots, sent {sent} (the rest aren't lying here any more)");
                     break;
                 }
                 case Op.LooseExtra when s.Role == Net.Session.Mode.Host:

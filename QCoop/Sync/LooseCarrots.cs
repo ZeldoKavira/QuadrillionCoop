@@ -30,7 +30,11 @@ namespace QCoop.Sync
         private static readonly List<(string mgr, int pid)> _removes = new List<(string, int)>();
         private static float _nextPoll;
         private static readonly HashSet<(string, Vector2Int)> _alive = new HashSet<(string, Vector2Int)>();
-        private static readonly HashSet<int> _expected = new HashSet<int>();     // remote carrots still settling here
+        // Remote carrots still falling here: (manager, pid) -> when they were added. Forgotten after a minute (one that
+        // never settles shouldn't count as present forever).
+        private static readonly Dictionary<(string, int), float> _expected = new Dictionary<(string, int), float>();
+
+        private static bool Settling(string mgr, int pid) => _expected.TryGetValue((mgr, pid), out var at) && Time.unscaledTime - at < 60f;
         private static bool _replanting;
         private static bool _replantPending;
         public static int Sent, Applied, Chunks;
@@ -57,14 +61,15 @@ namespace QCoop.Sync
             var seen = new Dictionary<(string, Vector2Int), (IntPtr, HashSet<int>)>();
             foreach (var (k, st) in _seen) seen[k] = (st.Ptr, st.Loose);
             into[HandoverLoose] = seen;
-            into[HandoverExpected] = new HashSet<int>(_expected);
+            into[HandoverExpected] = new Dictionary<(string, int), float>(_expected);
         }
 
         public static void Import(Dictionary<string, object> from)
         {
             if (from.TryGetValue(HandoverLoose, out var o) && o is Dictionary<(string, Vector2Int), (IntPtr, HashSet<int>)> seen)
                 foreach (var (k, (ptr, loose)) in seen) _seen[k] = new ChunkState { Ptr = ptr, Loose = loose };
-            if (from.TryGetValue(HandoverExpected, out var e) && e is HashSet<int> expected) _expected.UnionWith(expected);
+            if (from.TryGetValue(HandoverExpected, out var e) && e is Dictionary<(string, int), float> expected)
+                foreach (var (k, at) in expected) _expected[k] = at;
         }
 
         // ---- what changed lately (for Reconcile) ----
@@ -88,6 +93,9 @@ namespace QCoop.Sync
             var old = new List<(string, int)>();
             foreach (var (k, v) in _recent) if (Time.unscaledTime - v.at > 900f) old.Add(k);
             foreach (var k in old) _recent.Remove(k);
+            var stale = new List<(string, int)>();
+            foreach (var (k, at) in _expected) if (Time.unscaledTime - at > 60f) stale.Add(k);
+            foreach (var k in stale) _expected.Remove(k);
         }
 
         // Loose carrots we know of in a manager: settled ones (last sweep) and remote ones still falling.
@@ -95,7 +103,7 @@ namespace QCoop.Sync
         {
             var set = new HashSet<int>();
             foreach (var ((m, _), st) in _seen) if (m == mgr) set.UnionWith(st.Loose);
-            if (withFalling) set.UnionWith(_expected);
+            if (withFalling) foreach (var ((m, pid), _) in _expected) if (m == mgr && Settling(m, pid)) set.Add(pid);
             return set;
         }
 
@@ -217,7 +225,7 @@ namespace QCoop.Sync
                     {
                         if (st.Loose.Contains(pid)) continue;
                         changed = true;
-                        if (_expected.Remove(pid)) continue;    // a remote carrot settling here: the sender knows
+                        if (_expected.Remove((id, pid))) continue;    // a remote carrot settling here: the sender knows
                         _sweepAdds ??= new Dictionary<string, List<(int, int, Vector3, Quaternion, float)>>();
                         if (!_sweepAdds.TryGetValue(id, out var a)) _sweepAdds[id] = a = new List<(int, int, Vector3, Quaternion, float)>();
                         a.Add(ChunkRaw.Pose(chunk, index, pid));
@@ -318,7 +326,7 @@ namespace QCoop.Sync
                         // Not instanced: a physics carrot that drops and settles like any dug-up one (instanced adds at
                         // runtime land in a chunk but aren't drawn until it rebuilds).
                         var save = new DugUpCarrotSave(pid, field, pos, rot, scale, false);
-                        _expected.Add(pid);
+                        _expected[(mgr, pid)] = Time.unscaledTime;
                         m.RestoreLooseCarrot(save, pid);
                         Note(mgr, pid, false);
                         Applied++;
@@ -329,7 +337,7 @@ namespace QCoop.Sync
                 {
                     var m = CarrotSync.Find(mgr);
                     if (m == null) continue;
-                    try { _expected.Remove(pid); RemoveLoose(m, mgr, pid); Note(mgr, pid, true); Applied++; }
+                    try { _expected.Remove((mgr, pid)); RemoveLoose(m, mgr, pid); Note(mgr, pid, true); Applied++; }
                     catch (Exception e) { Plugin.Log.LogError($"Loose remove {pid}: {e.Message}"); }
                 }
             }
