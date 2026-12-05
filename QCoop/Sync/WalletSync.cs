@@ -57,6 +57,8 @@ namespace QCoop.Sync
             return inv == null ? null : new Value(this, inv);
         }
 
+        private string Name => Stat == 1 ? "keys" : Stat == 2 ? "mandragoras" : "coins";
+
         private void Header(System.IO.BinaryWriter w, GameKind coinKind, GameKind statKind)
         {
             if (Stat == 0) w.Write((byte)coinKind);
@@ -86,6 +88,7 @@ namespace QCoop.Sync
                     int seq = ++_seq;
                     _pending.Add((seq, delta));
                     s.SendGame(w => { Header(w, GameKind.CoinDelta, GameKind.StatDelta); w.Write(seq); w.Write(delta); });
+                    if (Stat != 0) Plugin.Log.LogInfo($"[{Name}] sent {delta:+0;-0} (now {cur})");
                 }
                 _known = cur;
             }
@@ -116,8 +119,10 @@ namespace QCoop.Sync
             double delta = r.ReadDouble();
             var coins = Coins();
             if (coins == null) return;
-            coins.Set(Math.Max(0.0, coins.Get() + delta));
+            double before = coins.Get();
+            coins.Set(Math.Max(0.0, before + delta));
             _known = coins.Get();
+            if (Stat != 0) Plugin.Log.LogInfo($"[{Name}] player {from} {delta:+0;-0}: {before} -> {_known}");
             _acked[from] = seq;
             _dirty = true;
         }
@@ -146,7 +151,11 @@ namespace QCoop.Sync
                 // goes to the host as an ordinary delta on the next tick.
                 if (Stat != 0 && coins.Get() > target + 1e-4) { _known = target; return; }
             }
-            if (Math.Abs(coins.Get() - target) > 1e-4) coins.Set(Math.Max(0.0, target));
+            if (Math.Abs(coins.Get() - target) > 1e-4)
+            {
+                if (Stat != 0) Plugin.Log.LogInfo($"[{Name}] host count {target} (was {coins.Get()})");
+                coins.Set(Math.Max(0.0, target));
+            }
             _known = coins.Get();
         }
     }

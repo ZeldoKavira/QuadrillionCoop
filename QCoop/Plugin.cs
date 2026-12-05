@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.22";
+        public const string VERSION = "0.3.23";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -27,6 +27,7 @@ namespace QCoop
         internal static ConfigEntry<Key> UpdateKey;
         internal static ConfigEntry<string> AvatarStyle;
         internal static ConfigEntry<float> AvatarScale;
+        internal static ConfigEntry<bool> HideExplosions;
 
         internal static State S;
         private Harmony _harmony;
@@ -44,6 +45,8 @@ namespace QCoop
             AvatarScale = Config.Bind("General", "AvatarSize", 3f, new ConfigDescription(
                 "How big other players are drawn compared to the real creature (so they don't look like one). Applies right away.",
                 new AcceptableValueRange<float>(0.5f, 5f)));
+            HideExplosions = Config.Bind("Effects", "HideExplosions", false,
+                "Don't show the blast animation of explosive carrots and grenades (sound and knock-back stay). Applies right away.");
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
             _config = Config;
@@ -53,7 +56,7 @@ namespace QCoop
 
             _harmony = new Harmony(GUID);
             // One group failing (e.g. after a game update) must not stop the others or the mod.
-            foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync), typeof(Sync.CarrotHealthSync), typeof(Sync.RobotCarry) })
+            foreach (var t in new[] { typeof(Sync.CarrotSync), typeof(Sync.HostOnly), typeof(Sync.LooseCarrots), typeof(Sync.BuffSync), typeof(Sync.CarrotHealthSync), typeof(Sync.RobotCarry), typeof(Tweaks.Effects) })
             {
                 try { _harmony.PatchAll(t); }
                 catch (Exception e) { Log.LogError($"Patching {t.Name} failed, that part won't sync: {e.Message}"); }

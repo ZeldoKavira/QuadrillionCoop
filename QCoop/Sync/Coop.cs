@@ -50,6 +50,30 @@ namespace QCoop.Sync
 
         public static bool IsReadyClient => IsClient && _phase == Phase.Ready;
         private static bool _resendBoxes;
+        private static readonly HashSet<byte> _versionSent = new HashSet<byte>();
+        public static readonly Dictionary<byte, string> PeerVersions = new Dictionary<byte, string>();
+
+        private static void OnVersion(byte from, string version)
+        {
+            PeerVersions[from] = version;
+            int cmp = Compare(version, Plugin.VERSION);
+            Plugin.Log.LogInfo($"Player {from} runs {version}{(cmp == 0 ? "" : cmp > 0 ? " (newer: updating)" : " (older)")}");
+            if (cmp > 0)
+            {
+                HotReloader.Hooks.State["qcoop.forceUpdate"] = "1";
+                HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";
+            }
+            // Answer once so they learn ours too (they may have attached before we did).
+            if (_session != null && _versionSent.Add(from))
+                _session.SendGameTo(from, w => { w.Write((byte)GameKind.Version); w.Write(Plugin.VERSION); });
+        }
+
+        private static int Compare(string a, string b)
+        {
+            System.Version.TryParse(a, out var va);
+            System.Version.TryParse(b, out var vb);
+            return va == null || vb == null ? 0 : va.CompareTo(vb);
+        }
         // Set while a reloaded copy re-announces players it took over: they already have the world.
         public static bool Readopting;
 
@@ -73,6 +97,10 @@ namespace QCoop.Sync
             // After a hot reload the box ids start over: the host re-sends its list, a client asks for it.
             _resendBoxes = adopted && !boxesKept;
             s.GameMessageReceived += OnGame;
+            // Tell everyone our version (also after a hot reload): a player on an older one updates itself.
+            _versionSent.Clear();
+            s.SendGame(w => { w.Write((byte)GameKind.Version); w.Write(Plugin.VERSION); });
+            s.PlayerJoined += (id, name) => s.SendGameTo(id, w => { w.Write((byte)GameKind.Version); w.Write(Plugin.VERSION); });
             s.PlayerJoined += (id, name) => { if (s.Role == Session.Mode.Host && !Readopting) _snapshotFor.Add(id); };
             s.PlayerLeft += id => { if (s.Role == Session.Mode.Host) RobotCarry.OnPlayerLeft(id); };
             s.Ended += _ =>
@@ -153,6 +181,9 @@ namespace QCoop.Sync
                     break;
                 case GameKind.Buff:
                     BuffSync.Receive(from, r);
+                    break;
+                case GameKind.Version:
+                    OnVersion(from, r.ReadString());
                     break;
                 case GameKind.Reconcile:
                     if (Syncing) Reconcile.Receive(from, r, _session);
