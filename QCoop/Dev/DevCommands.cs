@@ -256,6 +256,30 @@ namespace QCoop.Dev
                     Plugin.Log.LogInfo($"[dev] mandras all: {t[0]} total, {t[1]} collected, {t[4]} in the ground, {t[2]} awake, {t[3]} dead; inventory {Game.World.Inventory.Mandragoras.Value}");
                     break;
                 }
+                case "targets":
+                {
+                    // Every shatterable target: shattered or not, where, which zone, how far from me.
+                    var me = Players.Avatars.LocalPlayer();
+                    var mePos = me != null ? me.transform.position : Vector3.zero;
+                    int total = 0, done = 0;
+                    var lines = new System.Collections.Generic.List<(string zone, string line)>();
+                    foreach (var kv in Game.World._shatterableTargets)
+                    {
+                        var t = kv.Value;
+                        if (t == null) continue;
+                        total++;
+                        if (t.IsShattered) { done++; continue; }
+                        var p = t.transform.position;
+                        var z = Game.World.Haulers?.ResolveZone(p);
+                        string zone = z != null ? z.gameObject.name : "(no zone)";
+                        string parent = t.transform.parent != null ? t.transform.parent.name : "";
+                        lines.Add((zone, $"[dev] target missing: {zone} | {t.gameObject.name} under {parent} at ({p.x:F0}, {p.y:F0}, {p.z:F0}), {Vector3.Distance(mePos, p):F0} m from you, id {kv.Key}"));
+                    }
+                    lines.Sort((x, y) => string.CompareOrdinal(x.zone, y.zone));
+                    foreach (var (_, line) in lines) Plugin.Log.LogInfo(line);
+                    Plugin.Log.LogInfo($"[dev] targets: {total} total, {done} shattered, {total - done} left; you are at ({mePos.x:F0}, {mePos.y:F0}, {mePos.z:F0})");
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
