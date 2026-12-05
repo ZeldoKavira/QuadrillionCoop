@@ -340,6 +340,35 @@ namespace QCoop.Dev
                     }
                     break;
                 }
+                case "missing":
+                {
+                    // Coin piles not collected, chests not opened, collectables not found: where they are.
+                    var me = Players.Avatars.LocalPlayer();
+                    var mePos = me != null ? me.transform.position : Vector3.zero;
+                    string Where(Component c)
+                    {
+                        var p = c.transform.position;
+                        var z = Game.World.Haulers?.ResolveZone(p);
+                        return $"{(z != null ? z.gameObject.name : "(no zone)")} | at ({p.x:F0}, {p.y:F0}, {p.z:F0}), {Vector3.Distance(mePos, p):F0} m from you ({c.gameObject.name})";
+                    }
+                    void Report(string kind, int total, System.Collections.Generic.List<string> left)
+                    {
+                        left.Sort(string.CompareOrdinal);
+                        foreach (var l in left) Plugin.Log.LogInfo($"[dev] missing {kind}: {l}");
+                        Plugin.Log.LogInfo($"[dev] {kind}: {total} total, {total - left.Count} done, {left.Count} left");
+                    }
+                    int n = 0; var left = new System.Collections.Generic.List<string>();
+                    foreach (var kv in Game.World._coinPiles) { if (kv.Value == null) continue; n++; if (!kv.Value.IsCollected) left.Add(Where(kv.Value)); }
+                    Report("coin pile", n, left);
+                    n = 0; left = new System.Collections.Generic.List<string>();
+                    foreach (var kv in Game.World._chests) { if (kv.Value == null) continue; n++; if (!kv.Value.IsOpen) left.Add(Where(kv.Value)); }
+                    Report("chest", n, left);
+                    n = 0; left = new System.Collections.Generic.List<string>();
+                    foreach (var c in UnityEngine.Object.FindObjectsByType<Collectable>(FindObjectsInactive.Include, FindObjectsSortMode.None)) { n++; if (!c.IsCollected) left.Add(Where(c)); }
+                    Report("collectable", n, left);
+                    Plugin.Log.LogInfo($"[dev] you are at ({mePos.x:F0}, {mePos.y:F0}, {mePos.z:F0})");
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
