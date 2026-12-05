@@ -67,6 +67,7 @@ namespace QCoop.Sync
             foreach (var (id, target) in _targets)
             {
                 if (!_bySaveId.TryGetValue(id, out var robot) || robot == null) continue;
+                if (RobotCarry.LocalOwns(robot)) continue;      // in her hands / just put down
                 var agent = robot.Agent;
                 if (agent != null && agent.enabled) agent.enabled = false;
                 var t = robot.transform;

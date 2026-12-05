@@ -60,6 +60,7 @@ namespace QCoop.Sync
             _resendBoxes = adopted;
             s.GameMessageReceived += OnGame;
             s.PlayerJoined += (id, name) => { if (s.Role == Session.Mode.Host) _snapshotFor.Add(id); };
+            s.PlayerLeft += id => { if (s.Role == Session.Mode.Host) RobotCarry.OnPlayerLeft(id); };
             s.Ended += _ =>
             {
                 _session = null;
@@ -75,6 +76,7 @@ namespace QCoop.Sync
             Wallet.Reset();
             WorldState.Reset();
             RobotSync.Reset();
+            RobotCarry.Reset();
             LooseCarrots.Reset();
             BoxSync.Reset();
             BuffSync.Reset();
@@ -127,6 +129,9 @@ namespace QCoop.Sync
                 case GameKind.CarrotHealth:
                     CarrotHealthSync.Receive(r);
                     break;
+                case GameKind.RobotCarry when !IsClient:
+                    if (Syncing) RobotCarry.Receive(from, r);
+                    break;
                 case GameKind.Ready when !IsClient:
                     Plugin.Log.LogInfo($"Player {from} is in the world");
                     if (WorldLoaded) BoxSync.SendListTo(_session, from);
@@ -164,6 +169,7 @@ namespace QCoop.Sync
                 Step("boxes", () => BoxSync.Tick(s));
                 Step("buffs", () => BuffSync.Tick(s));
                 Step("robots", () => { if (s.Role == Session.Mode.Host) RobotSync.HostTick(s); else RobotSync.ClientTick(); });
+                Step("robot carrying", () => { if (s.Role == Session.Mode.Host) RobotCarry.HostTick(); else RobotCarry.ClientTick(s); });
             }
         }
 

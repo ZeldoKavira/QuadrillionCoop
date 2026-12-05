@@ -9,7 +9,7 @@ namespace QCoop.Sync
     internal static class HostOnly
     {
         [HarmonyPrefix, HarmonyPatch(typeof(Robot), "Update")]
-        private static bool RobotUpdate() => !Coop.IsClient;
+        private static bool RobotUpdate(Robot __instance) => !Coop.IsClient && !RobotCarry.Frozen(__instance);
 
         [HarmonyPrefix, HarmonyPatch(typeof(RobotManager), nameof(RobotManager.Tick))]
         private static bool RobotManagerTick() => !Coop.IsClient;
