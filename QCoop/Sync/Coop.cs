@@ -51,15 +51,25 @@ namespace QCoop.Sync
         // Set while a reloaded copy re-announces players it took over: they already have the world.
         public static bool Readopting;
 
-        public static void Attach(Session s, bool adopted = false, bool clientReady = false)
+        public static void Attach(Session s, bool adopted = false, bool clientReady = false, Dictionary<string, object> handover = null)
         {
             _session = s;
             ResetSync();
+            bool boxesKept = false;
+            if (handover != null)
+            {
+                try
+                {
+                    boxesKept = BoxSync.Import(s, handover);
+                    LooseCarrots.Import(handover);
+                }
+                catch (Exception e) { Plugin.Log.LogWarning($"Restoring sync state after the reload failed: {e.Message}"); }
+            }
             _snapshotFor.Clear();
             _snapshotStarted = -1f;
             SetPhase(s.Role == Session.Mode.Client ? (adopted && clientReady ? Phase.Ready : Phase.WaitSnapshot) : Phase.Idle);
             // After a hot reload the box ids start over: the host re-sends its list, a client asks for it.
-            _resendBoxes = adopted;
+            _resendBoxes = adopted && !boxesKept;
             s.GameMessageReceived += OnGame;
             s.PlayerJoined += (id, name) => { if (s.Role == Session.Mode.Host && !Readopting) _snapshotFor.Add(id); };
             s.PlayerLeft += id => { if (s.Role == Session.Mode.Host) RobotCarry.OnPlayerLeft(id); };
@@ -280,6 +290,17 @@ namespace QCoop.Sync
             try { SaveGuard.RestoreOwnWorld(); }
             catch (Exception e) { Plugin.Log.LogError($"Restoring your save failed (backup is in Game/qcoop-backup): {e}"); }
             SetPhase(Phase.Idle);
+        }
+
+        // Before a hot reload hands the session over: send what's queued, and save what the next copy needs.
+        public static void SaveHandover(Session s, Dictionary<string, object> into)
+        {
+            if (!Syncing) return;
+            CarrotSync.ApplyIncoming();
+            CarrotSync.Flush(s, force: true);
+            LooseCarrots.ApplyIncoming();
+            BoxSync.Export(into);
+            LooseCarrots.Export(into);
         }
 
         public static void Dispose()

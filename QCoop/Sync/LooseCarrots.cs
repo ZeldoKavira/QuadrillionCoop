@@ -47,6 +47,26 @@ namespace QCoop.Sync
             _expected.Clear();
         }
 
+        // ---- hot reload: keep what we've seen, so changes during the reload aren't missed ----
+
+        private const string HandoverLoose = "loose";
+        private const string HandoverExpected = "looseExpected";
+
+        public static void Export(Dictionary<string, object> into)
+        {
+            var seen = new Dictionary<(string, Vector2Int), (IntPtr, HashSet<int>)>();
+            foreach (var (k, st) in _seen) seen[k] = (st.Ptr, st.Loose);
+            into[HandoverLoose] = seen;
+            into[HandoverExpected] = new HashSet<int>(_expected);
+        }
+
+        public static void Import(Dictionary<string, object> from)
+        {
+            if (from.TryGetValue(HandoverLoose, out var o) && o is Dictionary<(string, Vector2Int), (IntPtr, HashSet<int>)> seen)
+                foreach (var (k, (ptr, loose)) in seen) _seen[k] = new ChunkState { Ptr = ptr, Loose = loose };
+            if (from.TryGetValue(HandoverExpected, out var e) && e is HashSet<int> expected) _expected.UnionWith(expected);
+        }
+
         // ---- replant lever ----
 
         [HarmonyPostfix, HarmonyPatch(typeof(WorldService), nameof(WorldService.ReplantLostCarrots))]

@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.19";
+        public const string VERSION = "0.3.20";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -178,7 +178,7 @@ namespace QCoop
                 try
                 {
                     var s = Session.Adopt(d);
-                    Attach(s, adopted: true, clientReady: d.TryGetValue("ready", out var r) && r is bool b && b);
+                    Attach(s, adopted: true, clientReady: d.TryGetValue("ready", out var r) && r is bool b && b, handover: d);
                     Sync.Coop.Readopting = true;
                     try { s.AnnouncePlayers(); }
                     finally { Sync.Coop.Readopting = false; }
@@ -192,13 +192,13 @@ namespace QCoop
                 }
             }
 
-            private void Attach(Session s, bool adopted = false, bool clientReady = false)
+            private void Attach(Session s, bool adopted = false, bool clientReady = false, System.Collections.Generic.Dictionary<string, object> handover = null)
             {
                 Session = s;
                 s.PlayerJoined += (id, name) => { Avatars.OnJoined(id, name); Lobby.AddLine($"* {name} joined"); };
                 s.PlayerLeft += id => { Lobby.AddLine($"* {NameOf(id)} left"); Avatars.OnLeft(id); };
                 s.PlayerStateReceived += Avatars.OnState;
-                Sync.Coop.Attach(s, adopted, clientReady);
+                Sync.Coop.Attach(s, adopted, clientReady, handover);
                 s.ChatReceived += (id, text) => Lobby.AddLine($"{NameOf(id)}: {text}");
                 s.Ended += reason =>
                 {
@@ -260,6 +260,10 @@ namespace QCoop
                     try
                     {
                         var extra = new System.Collections.Generic.Dictionary<string, object> { ["ready"] = Sync.Coop.IsReadyClient };
+                        // Send what's queued and pass on what we know (box ids, loose carrots seen) so nothing is
+                        // forgotten or renumbered across the reload.
+                        try { Sync.Coop.SaveHandover(s, extra); }
+                        catch (Exception e) { Log.LogWarning($"Saving sync state for the reload failed: {e.Message}"); }
                         handedOver = s.Detach(extra);
                     }
                     catch (Exception e) { Log.LogWarning($"Handover failed: {e.Message}"); }

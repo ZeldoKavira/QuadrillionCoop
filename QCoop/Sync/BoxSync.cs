@@ -31,6 +31,10 @@ namespace QCoop.Sync
         private static readonly Dictionary<IntPtr, Tracked> _byPtr = new Dictionary<IntPtr, Tracked>();
         private static readonly List<(byte, BinaryReader)> _incoming = new List<(byte, BinaryReader)>();
         private static int _counter;
+        // Ids must never repeat, also across hot reloads (the counter starts over): a repeated id made a new box
+        // invisible to the other side and later deleted the wrong one there.
+        private static readonly string Nonce = Guid.NewGuid().ToString("N").Substring(0, 6);
+        private static string NewId(Net.Session s) => $"{s.LocalId}:{Nonce}:{++_counter}";
         private static float _nextTick;
         private static bool _started;
         public static int Sent, Applied;
@@ -84,6 +88,32 @@ namespace QCoop.Sync
             if (t.Box != null) _byPtr.Remove(t.Box.Pointer);
         }
 
+        // ---- hot reload: keep the box ids (no renumbering, no re-matching by position) ----
+
+        private const string HandoverBoxes = "boxes";
+
+        public static void Export(Dictionary<string, object> into)
+        {
+            if (!_started || !_haveListOrHost) return;
+            var map = new Dictionary<long, string>();
+            foreach (var t in _byId.Values) if (t.Box != null) map[t.Box.Pointer.ToInt64()] = t.Id;
+            into[HandoverBoxes] = map;
+        }
+
+        public static bool Import(Net.Session s, Dictionary<string, object> from)
+        {
+            if (!from.TryGetValue(HandoverBoxes, out var o) || !(o is Dictionary<long, string> map)) return false;
+            int kept = 0;
+            foreach (var b in LiveBoxes())
+                if (map.TryGetValue(b.Pointer.ToInt64(), out var id)) { Track(b, id); kept++; }
+            _started = true;
+            _haveList = true;
+            Plugin.Log.LogInfo($"Kept {kept} box ids through the reload");
+            return true;
+        }
+
+        private static bool _haveListOrHost => _haveList || (Coop.IsClient == false);
+
         // ---- host: full list for a client that just loaded our world ----
 
         public static void SendListTo(Net.Session s, byte player)
@@ -122,7 +152,7 @@ namespace QCoop.Sync
             _started = true;
             // Host: number the boxes it has. Client: wait for the host's list (Op.List) to name its own.
             if (s.Role == Net.Session.Mode.Host)
-                foreach (var b in LiveBoxes()) Track(b, $"{s.LocalId}:{++_counter}");
+                foreach (var b in LiveBoxes()) Track(b, NewId(s));
         }
 
         // ---- tick ----
@@ -143,7 +173,7 @@ namespace QCoop.Sync
                 seen.Add(b.Pointer);
                 if (!_byPtr.TryGetValue(b.Pointer, out var t))
                 {
-                    t = Track(b, $"{s.LocalId}:{++_counter}");
+                    t = Track(b, NewId(s));
                     var id = t.Id;
                     s.SendGame(w => { w.Write((byte)GameKind.Boxes); w.Write((byte)Op.Spawn); WriteFull(w, id, b); });
                     Sent++;

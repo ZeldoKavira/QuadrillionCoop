@@ -88,9 +88,9 @@ namespace QCoop.Sync
 
         // ---- network ----
 
-        public static void Flush(Net.Session s)
+        public static void Flush(Net.Session s, bool force = false)
         {
-            if (Time.unscaledTime < _nextFlush || _outgoing.Count == 0) return;
+            if ((!force && Time.unscaledTime < _nextFlush) || _outgoing.Count == 0) return;
             _nextFlush = Time.unscaledTime + 0.1f;
             foreach (var (id, list) in _outgoing)
             {
