@@ -7,14 +7,18 @@ using UnityEngine;
 namespace QCoop.UI
 {
     // Waypoints: a tall light beam at a spot plus an on-screen marker with name and distance (pinned to the screen edge
-    // when the spot is off-screen or behind you). Shared with the other players. A waypoint goes away when you get
-    // within a few metres of it. Set with the "find" / "waypoint" dev commands. Hidden unless ShowWaypoints is on
+    // when the spot is off-screen or behind you). Shared with the other players. "find <category>" waypoints stay live
+    // (rescanned every 2 s); a plain "waypoint x y z" goes away when you get within a few metres of it. Hidden unless ShowWaypoints is on
     // (WaypointKey, F10, toggles it).
     internal static class Waypoints
     {
-        private sealed class Point { public Vector3 Pos; public string Label; public GameObject Beam; }
+        private sealed class Point { public Vector3 Pos; public string Label; public string Category; public GameObject Beam; }
 
         private static readonly List<Point> _points = new List<Point>();
+        // Live categories ("chests", "coins", ...): rescanned every 2 s, so waypoints follow the world - things opened or
+        // collected anywhere (also by the other player) lose theirs, new ones get one.
+        private static readonly HashSet<string> _categories = new HashSet<string>();
+        private static float _nextScan;
         private static GUIStyle _style;
         private static Material _beamMaterial;
         private const float ReachedDistance = 6f;
@@ -26,16 +30,22 @@ namespace QCoop.UI
 
         public static void SaveForReload()
         {
-            var list = new List<(Vector3, string)>();
-            foreach (var p in _points) list.Add((p.Pos, p.Label));
+            var list = new List<(Vector3, string, string)>();
+            foreach (var p in _points) if (p.Category == null) list.Add((p.Pos, p.Label, null));
+            foreach (var c in _categories) list.Add((Vector3.zero, null, c));
             AppDomain.CurrentDomain.SetData(HandoverKey, list);
         }
 
         public static void RestoreAfterReload()
         {
-            if (AppDomain.CurrentDomain.GetData(HandoverKey) is List<(Vector3, string)> list)
-                foreach (var (pos, label) in list) _points.Add(new Point { Pos = pos, Label = label });
+            if (AppDomain.CurrentDomain.GetData(HandoverKey) is List<(Vector3, string, string)> list)
+                foreach (var (pos, label, cat) in list)
+                {
+                    if (cat != null) _categories.Add(cat);
+                    else _points.Add(new Point { Pos = pos, Label = label });
+                }
             AppDomain.CurrentDomain.SetData(HandoverKey, null);
+            _nextScan = 0f;
         }
 
         public static void Add(Vector3 pos, string label, bool share = true)
@@ -46,10 +56,25 @@ namespace QCoop.UI
             if (share) Send(w => { w.Write((byte)0); w.Write(pos.x); w.Write(pos.y); w.Write(pos.z); w.Write(label); });
         }
 
+        // Turn on a live category; returns how many waypoints it has right now.
+        public static int Find(string category, bool share = true)
+        {
+            category = category.ToLowerInvariant();
+            if (Scan(category) == null) { Plugin.Log.LogWarning($"Waypoints: nothing called '{category}' to find"); return 0; }
+            _categories.Add(category);
+            _nextScan = 0f;
+            Rescan();
+            if (share) Send(w => { w.Write((byte)2); w.Write(category); });
+            int n = 0;
+            foreach (var p in _points) if (p.Category == category) n++;
+            return n;
+        }
+
         public static void Clear(bool share = true)
         {
             foreach (var p in _points) if (p.Beam != null) UnityEngine.Object.Destroy(p.Beam);
             _points.Clear();
+            _categories.Clear();
             if (share) Send(w => w.Write((byte)1));
         }
 
@@ -62,13 +87,101 @@ namespace QCoop.UI
 
         public static void Receive(BinaryReader r)
         {
-            if (r.ReadByte() == 1) { Clear(share: false); return; }
-            var pos = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            Add(pos, r.ReadString(), share: false);
+            switch (r.ReadByte())
+            {
+                case 1: Clear(share: false); return;
+                case 2: Find(r.ReadString(), share: false); return;
+                default:
+                    var pos = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    Add(pos, r.ReadString(), share: false);
+                    return;
+            }
+        }
+
+        // What's left to do in a category: (position, label). null = unknown category.
+        private static List<(Vector3, string)> Scan(string category)
+        {
+            var world = Game.World;
+            if (world == null) return new List<(Vector3, string)>();
+            var list = new List<(Vector3, string)>();
+            if (Enum.TryParse<ToolType>(category, true, out var tool) || category == "tools")
+            {
+                foreach (var pick in UnityEngine.Object.FindObjectsByType<ToolPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    if (!pick._isCollected && (category == "tools" || pick.Tool == tool)) list.Add((pick.transform.position, pick.Tool.ToString()));
+                foreach (var slot in UnityEngine.Object.FindObjectsByType<ToolPurchaseSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    if (!slot._isPurchased && (category == "tools" || slot.Tool == tool)) list.Add((slot.transform.position, slot.Tool + " (shop)"));
+                return list;
+            }
+            switch (category)
+            {
+                case "chests":
+                    foreach (var kv in world._chests) if (kv.Value != null && !kv.Value._isOpen) list.Add((kv.Value.transform.position, "Chest"));
+                    return list;
+                case "coins":
+                    foreach (var kv in world._coinPiles) if (kv.Value != null && !CoinCollected(kv.Value)) list.Add((kv.Value.transform.position, "Coins"));
+                    return list;
+                case "targets":
+                    foreach (var kv in world._shatterableTargets) if (kv.Value != null && !kv.Value.IsShattered) list.Add((kv.Value.transform.position, "Target"));
+                    return list;
+                case "collectables":
+                    foreach (var c in UnityEngine.Object.FindObjectsByType<Collectable>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                        if (!c.IsCollected) list.Add((c.transform.position, "Collectable"));
+                    return list;
+                case "fields":
+                    foreach (var f in world.Fields)
+                        if (f != null && !f.IsComplete && f.Total > f.Collected) list.Add((f.transform.position, $"Field ({f.Total - f.Collected:N0} to sell)"));
+                    return list;
+                case "robots":
+                    foreach (var r in world.Robots) if (r != null && !r.IsPurchased) list.Add((r.transform.position, "Robot for sale"));
+                    return list;
+            }
+            return null;
+        }
+
+        private static int _coinOffset = -1;
+        private static unsafe bool CoinCollected(CoinPile pile)
+        {
+            if (_coinOffset < 0)
+                _coinOffset = (int)Il2CppInterop.Runtime.IL2CPP.il2cpp_field_get_offset(Il2CppInterop.Runtime.IL2CPP.GetIl2CppField(
+                    Il2CppInterop.Runtime.Il2CppClassPointerStore<CoinPile>.NativeClassPtr, "<IsCollected>k__BackingField"));
+            return *((byte*)pile.Pointer + _coinOffset) != 0;
+        }
+
+        private static void Rescan()
+        {
+            if (Time.unscaledTime < _nextScan || _categories.Count == 0) return;
+            _nextScan = Time.unscaledTime + 2f;
+            foreach (var cat in _categories)
+            {
+                List<(Vector3, string)> now;
+                try { now = Scan(cat) ?? new List<(Vector3, string)>(); }
+                catch (Exception e) { Plugin.Log.LogWarning($"Waypoints ({cat}): {e.Message}"); continue; }
+                // Drop the ones that are done, update labels, add new ones (one beam per spot).
+                for (int i = _points.Count - 1; i >= 0; i--)
+                {
+                    var p = _points[i];
+                    if (p.Category != cat) continue;
+                    int match = now.FindIndex(x => (x.Item1 - p.Pos).sqrMagnitude < 1f);
+                    if (match < 0)
+                    {
+                        if (p.Beam != null) UnityEngine.Object.Destroy(p.Beam);
+                        _points.RemoveAt(i);
+                        continue;
+                    }
+                    p.Label = now[match].Item2;
+                }
+                foreach (var (pos, label) in now)
+                {
+                    bool have = false;
+                    foreach (var p in _points) if ((p.Pos - pos).sqrMagnitude < 1f) { have = true; break; }
+                    if (!have) _points.Add(new Point { Pos = pos, Label = label, Category = cat });
+                }
+            }
         }
 
         public static void Tick()
         {
+            Rescan();
             if (_points.Count == 0) return;
             bool show = Plugin.ShowWaypoints.Value;
             var me = Players.Avatars.LocalPlayer();
@@ -76,7 +189,8 @@ namespace QCoop.UI
             for (int i = _points.Count - 1; i >= 0; i--)
             {
                 var p = _points[i];
-                if (mePos.HasValue && (mePos.Value - p.Pos).sqrMagnitude < ReachedDistance * ReachedDistance)
+                // A plain waypoint goes when you reach it; a live one when the thing is done (the rescan).
+                if (p.Category == null && mePos.HasValue && (mePos.Value - p.Pos).sqrMagnitude < ReachedDistance * ReachedDistance)
                 {
                     if (p.Beam != null) UnityEngine.Object.Destroy(p.Beam);
                     _points.RemoveAt(i);
