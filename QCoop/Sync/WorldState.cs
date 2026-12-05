@@ -135,7 +135,14 @@ namespace QCoop.Sync
                 map["upg:" + u.Id] = u.CurrentLevel.ToString(Inv);
             if (world.Robots != null)
                 foreach (var r in world.Robots)
-                    if (r != null && r.IsPurchased && r.SaveId != null) map["robot:" + r.SaveId] = "1";
+                    if (r != null && r.IsPurchased && r.SaveId != null)
+                    {
+                        map["robot:" + r.SaveId] = "1";
+                        if (r.HasPropeller) map["rprop:" + r.SaveId] = "1";
+                    }
+            // Propeller boxes (one per field): 1 = opened, 2 = its propeller was taken.
+            foreach (var b in Find<PropellerBox>())
+                if (b != null && (b._isOpen || b.IsCollected)) map["pbox:" + WorldSaveId.For(b)] = b.IsCollected ? "2" : "1";
             if (world.Fields != null)
                 foreach (var f in world.Fields)
                     if (f != null) map["sold:" + WorldSaveId.For(f)] = f.Collected.ToString(Inv);
@@ -445,6 +452,30 @@ namespace QCoop.Sync
                 }
                 case "robot":
                     foreach (var r in world.Robots) if (r != null && r.SaveId == id && !r.IsPurchased) { r.Purchase(); return true; }
+                    return false;
+                case "rprop":
+                    // A propeller was put on this robot on the other machine.
+                    foreach (var r in world.Robots)
+                        if (r != null && r.SaveId == id)
+                        {
+                            if (!r.HasPropeller) { r.InstallPropeller(false); Plugin.Log.LogInfo($"Propeller installed on robot {id} by the other player"); }
+                            return true;
+                        }
+                    return false;
+                case "pbox":
+                    foreach (var b in Find<PropellerBox>())
+                    {
+                        if (b == null || WorldSaveId.For(b) != id) continue;
+                        if (!b._isOpen && !b.IsCollected) b.Open();
+                        if (value == "2" && !b.IsCollected)
+                        {
+                            // Someone else took this box's propeller: ours goes (unless it's already in our hands).
+                            var p = b._propeller;
+                            if (p != null && !p.IsCarried && !p.IsInstalled) p.Consume();
+                            b.MarkCollected();
+                        }
+                        return true;
+                    }
                     return false;
                 case "sold":
                 {

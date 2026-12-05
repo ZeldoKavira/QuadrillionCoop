@@ -52,7 +52,7 @@ Settings: `BepInEx\config\zeldo.quadrillioncarrots.coop.cfg` (name, port, F8/F9 
 | Fountain buffs | Drinking from a fountain gives everyone the same buff for the same time. |
 | Creatures | A mandragora or explosive carrot that is caught or destroyed is gone for everyone. |
 | Carrot boxes | Boxes appear, move, fill and get sold for everyone. |
-| Robots | Work in the host's game (their harvest and sales count like a player's); everyone sees them where the host's are. Buying one buys it for everyone. Anyone can pick a robot up and put it down somewhere else (an elevator platform too); it carries on working there. |
+| Robots | Work in the host's game (their harvest and sales count like a player's); everyone sees them where the host's are. Buying one buys it for everyone. Anyone can pick a robot up and put it down somewhere else (an elevator platform too); it carries on working there. Propellers: opening a propeller box, taking its propeller and installing it on a robot show up for everyone. |
 
 Each player keeps their own carried carrots, keys and mandragoras.
 
