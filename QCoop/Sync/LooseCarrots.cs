@@ -98,6 +98,21 @@ namespace QCoop.Sync
             foreach (var k in stale) _expected.Remove(k);
         }
 
+        // Dev/diagnostics: what this machine knows about a carrot.
+        public static string Describe(string mgr, int pid)
+        {
+            var m = CarrotSync.Find(mgr);
+            if (m == null) return "no manager";
+            var found = new List<(IntPtr chunk, int index, int pid, int field)>();
+            ChunkRaw.FindCarrots(m, new HashSet<int> { pid }, found);
+            var where = new List<string>();
+            foreach (var f in found) where.Add($"chunk idx {f.index}{(ChunkRaw.Settled(f.chunk, _loose) && _loose.ContainsKey(pid) ? " settled" : " not-settled")}");
+            bool saved = m._savedDugUpCarrots != null && m._savedDugUpCarrots.ContainsKey(pid);
+            _recent.TryGetValue((mgr, pid), out var rec);
+            return $"pid {pid}: collected={m._collectedCarrots?.Contains(pid)} savedLoose={saved} falling={Settling(mgr, pid)} " +
+                   $"in chunks=[{string.Join(", ", where)}] last change {(rec.at > 0 ? $"{Time.unscaledTime - rec.at:0}s ago ({(rec.removed ? "removed" : "added")})" : "none")}";
+        }
+
         // Loose carrots we know of in a manager: settled ones (last sweep) and remote ones still falling.
         public static HashSet<int> LooseSet(string mgr, bool withFalling = true)
         {

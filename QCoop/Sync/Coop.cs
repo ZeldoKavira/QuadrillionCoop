@@ -22,7 +22,7 @@ namespace QCoop.Sync
         private static float _phaseTime;
         private static readonly WalletSync Wallet = new WalletSync();
         // Shared inventory counters (index = stat id).
-        private static readonly WalletSync[] Stats = { null, WalletSync.Keys(), WalletSync.Mandragoras() };
+        private static readonly WalletSync[] Stats = { null, WalletSync.Keys(), WalletSync.Mandragoras(), WalletSync.Souls() };
 
         // host: snapshot in progress
         private static readonly HashSet<byte> _snapshotFor = new HashSet<byte>();
@@ -51,6 +51,20 @@ namespace QCoop.Sync
         public static bool IsReadyClient => IsClient && _phase == Phase.Ready;
         private static bool _resendBoxes;
         private static readonly HashSet<byte> _versionSent = new HashSet<byte>();
+        // Someone runs a newer version: keep asking the updater (every 30 s) until this copy is replaced - right after a
+        // release the download server can still hand out the previous version for a little while.
+        private static string _newerPeer;
+        private static float _nextUpdateTry;
+
+        private static void TickVersion()
+        {
+            if (_newerPeer == null || Time.unscaledTime < _nextUpdateTry) return;
+            if (Compare(_newerPeer, Plugin.VERSION) <= 0) { _newerPeer = null; return; }
+            _nextUpdateTry = Time.unscaledTime + 30f;
+            Plugin.Log.LogInfo($"Another player runs {_newerPeer}: updating");
+            HotReloader.Hooks.State["qcoop.forceUpdate"] = "1";
+            HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";
+        }
         public static readonly Dictionary<byte, string> PeerVersions = new Dictionary<byte, string>();
 
         private static void OnVersion(byte from, string version)
@@ -58,11 +72,7 @@ namespace QCoop.Sync
             PeerVersions[from] = version;
             int cmp = Compare(version, Plugin.VERSION);
             Plugin.Log.LogInfo($"Player {from} runs {version}{(cmp == 0 ? "" : cmp > 0 ? " (newer: updating)" : " (older)")}");
-            if (cmp > 0)
-            {
-                HotReloader.Hooks.State["qcoop.forceUpdate"] = "1";
-                HotReloader.Hooks.State["qcoop.checkUpdate"] = "1";
-            }
+            if (cmp > 0) { _newerPeer = version; _nextUpdateTry = 0f; }
             // Answer once so they learn ours too (they may have attached before we did).
             if (_session != null && _versionSent.Add(from))
                 _session.SendGameTo(from, w => { w.Write((byte)GameKind.Version); w.Write(Plugin.VERSION); });
@@ -227,6 +237,7 @@ namespace QCoop.Sync
                 Step("carrot damage", () => CarrotHealthSync.Tick(s));
                 Step("loose carrots", () => { LooseCarrots.ApplyIncoming(); LooseCarrots.Tick(s); });
                 Step("reconcile", () => Reconcile.Tick(s));
+                Step("version", TickVersion);
                 Step("wallet", () => Wallet.Tick(s));
                 Step("keys and mandragoras", () => { foreach (var st in Stats) st?.Tick(s); });
                 Step("world", () => WorldState.Tick(s));

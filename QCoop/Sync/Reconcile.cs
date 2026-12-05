@@ -27,6 +27,7 @@ namespace QCoop.Sync
         private static readonly Dictionary<string, HashSet<int>> _suspectExtra = new Dictionary<string, HashSet<int>>();
         private static readonly Dictionary<int, IntPtr> _blocks = new Dictionary<int, IntPtr>();
         public static int FixedPulled, FixedLoose;
+        private static readonly Dictionary<(string, int), int> _asked = new Dictionary<(string, int), int>();
 
         public static void Reset()
         {
@@ -208,6 +209,13 @@ namespace QCoop.Sync
                     var pids = ReadPids(r);
                     var picked = pids.FindAll(pid => LooseCarrots.WasRemoved(mgr, pid));
                     var want = pids.FindAll(pid => !LooseCarrots.WasRemoved(mgr, pid));
+                    // Diagnostics: carrots we keep being told about (asked for, added, and gone again).
+                    foreach (var pid in want)
+                    {
+                        _asked.TryGetValue((mgr, pid), out int times);
+                        _asked[(mgr, pid)] = ++times;
+                        if (times == 3) Plugin.Log.LogInfo($"[reconcile] keeps coming back: {LooseCarrots.Describe(mgr, pid)}");
+                    }
                     LooseCarrots.SendRemoves(s, mgr, picked, from);
                     if (want.Count > 0) s.SendGameTo(from, w => { Header(w, Op.LooseWant); w.Write(mgr); w.Write(want.Count); foreach (var pid in want) w.Write(pid); });
                     Plugin.Log.LogInfo($"[reconcile] {mgr}: player {from} had {pids.Count} loose carrots we didn't ({picked.Count} picked up here, {want.Count} asked for)");

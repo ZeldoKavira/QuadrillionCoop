@@ -341,10 +341,11 @@ namespace QCoop.Net
         }
 
         // Host only: send to one player (e.g. the world snapshot for a newcomer).
+        // To one player. A client is only connected to the host, so from a client this goes to the host.
         public void SendGameTo(byte playerId, Action<BinaryWriter> body)
         {
-            if (Role != Mode.Host) return;
             var data = Protocol.Build(MsgType.Game, w => { w.Write(LocalId); body(w); });
+            if (Role == Mode.Client) { foreach (var peer in Targets()) peer.Send(data); return; }
             foreach (var peer in Targets()) if (peer.Id == playerId) peer.Send(data);
         }
 

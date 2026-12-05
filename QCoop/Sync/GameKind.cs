@@ -15,7 +15,7 @@ namespace QCoop.Sync
         Boxes = 10,         // any: byte op + payload, see BoxSync
         Buff = 11,          // any: int BonusType, float value, float duration - a fountain drink
         CarrotHealth = 12,  // any: string managerId, int n, n x (int chunkX, int chunkY, int persistentId, float health)
-        StatDelta = 14,     // client -> host: byte stat (1 keys, 2 mandragoras), int seq, double delta
+        StatDelta = 14,     // client -> host: byte stat (1 keys, 2 mandragoras, 3 souls), int seq, double delta
         StatBalance = 15,   // host -> all: byte stat, double value, byte n, n x (byte player, int ackedSeq)
         Reconcile = 16,     // any: byte op, string managerId, ... - see Reconcile
         Version = 17,       // any: string mod version - sent on attach; an older side updates itself

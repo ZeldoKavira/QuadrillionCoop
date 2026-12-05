@@ -41,6 +41,7 @@ namespace QCoop.Sync
 
         // Inventory counters as shared balances (whole numbers).
         public static WalletSync Keys() => new WalletSync(1, inv => inv.Keys.Value, (inv, v) => inv.Keys.Value = (int)Math.Round(v));
+        public static WalletSync Souls() => new WalletSync(3, inv => inv.UltimatePoints.Value, (inv, v) => inv.UltimatePoints.Value = (int)Math.Round(v));
         public static WalletSync Mandragoras() => new WalletSync(2, inv => inv.Mandragoras.Value, (inv, v) => inv.Mandragoras.Value = (int)Math.Round(v));
 
         private sealed class Value
@@ -57,7 +58,7 @@ namespace QCoop.Sync
             return inv == null ? null : new Value(this, inv);
         }
 
-        private string Name => Stat == 1 ? "keys" : Stat == 2 ? "mandragoras" : "coins";
+        private string Name => Stat == 1 ? "keys" : Stat == 2 ? "mandragoras" : Stat == 3 ? "souls" : "coins";
 
         private void Header(System.IO.BinaryWriter w, GameKind coinKind, GameKind statKind)
         {
