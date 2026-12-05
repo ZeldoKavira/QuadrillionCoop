@@ -196,6 +196,28 @@ namespace QCoop.Dev
                 case "coins":
                     Plugin.Log.LogInfo($"[dev] coins={Game.World.Inventory.Coins.Value} carrots sent={Sync.CarrotSync.Sent} recv={Sync.CarrotSync.Received} removed={Sync.CarrotSync.RemovedFromChunks}");
                     break;
+                case "stats":
+                {
+                    var inv = Game.World.Inventory;
+                    Plugin.Log.LogInfo($"[dev] coins={inv.Coins.Value} keys={inv.Keys.Value} mandragoras={inv.Mandragoras.Value} souls={inv.UltimatePoints.Value}");
+                    break;
+                }
+                case "add":
+                {
+                    // add souls|keys|mandragoras|coins N  - on the host this changes the shared count for everyone.
+                    var inv = Game.World.Inventory;
+                    float n = float.Parse(a[2], System.Globalization.CultureInfo.InvariantCulture);
+                    switch (a[1])
+                    {
+                        case "souls": inv.UltimatePoints.Value = Math.Max(0, inv.UltimatePoints.Value + (int)n); break;
+                        case "keys": inv.Keys.Value = Math.Max(0, inv.Keys.Value + (int)n); break;
+                        case "mandragoras": inv.Mandragoras.Value = Math.Max(0, inv.Mandragoras.Value + (int)n); break;
+                        case "coins": inv.Coins.Value = Math.Max(0f, inv.Coins.Value + n); break;
+                        default: Plugin.Log.LogWarning($"[dev] add: unknown {a[1]}"); return;
+                    }
+                    Plugin.Log.LogInfo($"[dev] coins={inv.Coins.Value} keys={inv.Keys.Value} mandragoras={inv.Mandragoras.Value} souls={inv.UltimatePoints.Value}");
+                    break;
+                }
                 default: Plugin.Log.LogWarning($"[dev] unknown command {a[0]}"); break;
             }
         }
