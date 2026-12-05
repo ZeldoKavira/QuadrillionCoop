@@ -301,6 +301,27 @@ namespace QCoop.Dev
                     Plugin.Log.LogInfo($"[dev] upgrades: {levels}/{max} levels bought, {list.Count} upgrades not maxed");
                     break;
                 }
+                case "tools":
+                {
+                    // Which tools are unlocked, and where every tool shop slot and tool pickup is.
+                    var me = Players.Avatars.LocalPlayer();
+                    var mePos = me != null ? me.transform.position : Vector3.zero;
+                    var tools = Game.World.Tools;
+                    var have = new System.Collections.Generic.List<string>();
+                    foreach (ToolType t in Enum.GetValues(typeof(ToolType))) have.Add($"{t}={(tools != null && tools.IsUnlocked(t) ? "yes" : "no")}");
+                    Plugin.Log.LogInfo($"[dev] tools unlocked: {string.Join(", ", have)}");
+                    string Where(Component c)
+                    {
+                        var p = c.transform.position;
+                        var z = Game.World.Haulers?.ResolveZone(p);
+                        return $"{(z != null ? z.gameObject.name : "(no zone)")} at ({p.x:F0}, {p.y:F0}, {p.z:F0}), {Vector3.Distance(mePos, p):F0} m from you";
+                    }
+                    foreach (var slot in UnityEngine.Object.FindObjectsByType<ToolPurchaseSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                        Plugin.Log.LogInfo($"[dev] tool shop: {slot.Tool} {(slot._isPurchased ? "bought" : "NOT bought")}{(slot.IsDemoLocked ? " demo-locked" : "")} - {Where(slot)} ({slot.gameObject.name})");
+                    foreach (var pick in UnityEngine.Object.FindObjectsByType<ToolPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                        Plugin.Log.LogInfo($"[dev] tool pickup: {pick.Tool} {(pick._isCollected ? "collected" : "NOT collected")} - {Where(pick)} ({pick.gameObject.name})");
+                    break;
+                }
                 case "stats":
                 {
                     var inv = Game.World.Inventory;
