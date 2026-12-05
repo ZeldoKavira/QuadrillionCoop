@@ -18,7 +18,7 @@ namespace QCoop
     {
         public const string GUID = "zeldo.quadrillioncarrots.coop";
         public const string NAME = "Quadrillion Co-op";
-        public const string VERSION = "0.3.13";
+        public const string VERSION = "0.3.14";
 
         internal static new ManualLogSource Log;
         internal static ConfigEntry<string> PlayerName;
@@ -40,11 +40,13 @@ namespace QCoop
             AvatarStyle = Config.Bind("General", "AvatarStyle", "Carrot", new ConfigDescription(
                 "How other players look: Carrot (a walking mandragora), Robot, or Simple (a capsule).",
                 new AcceptableValueList<string>("Carrot", "Robot", "Simple")));
-            AvatarScale = Config.Bind("General", "AvatarScale", 1.75f, new ConfigDescription(
-                "How big other players are drawn compared to the real creature (so they don't look like one).",
-                new AcceptableValueRange<float>(0.5f, 4f)));
+            // New key (was AvatarScale = 1.75 in 0.3.13) so existing installs pick up the new default.
+            AvatarScale = Config.Bind("General", "AvatarSize", 3f, new ConfigDescription(
+                "How big other players are drawn compared to the real creature (so they don't look like one). Applies right away.",
+                new AcceptableValueRange<float>(0.5f, 5f)));
             UpdateKey = Config.Bind("General", "UpdateKey", Key.F9, "Check for a mod update now and install it right away (even mid-session; the session resumes).");
             if (string.IsNullOrWhiteSpace(PlayerName.Value)) PlayerName.Value = SteamName() ?? "Player";
+            _config = Config;
 
             S = new State();
             S.Discovery.StartListening();
@@ -95,8 +97,27 @@ namespace QCoop
             return true;
         }
 
+        private static ConfigFile _config;
+        private static DateTime _configStamp;
+        private static float _nextConfigCheck;
+
+        // Pick up edits to the .cfg while the game runs (avatar size/style, keys, name).
+        private static void WatchConfig()
+        {
+            if (UnityEngine.Time.unscaledTime < _nextConfigCheck || _config == null) return;
+            _nextConfigCheck = UnityEngine.Time.unscaledTime + 2f;
+            try
+            {
+                var stamp = System.IO.File.GetLastWriteTimeUtc(_config.ConfigFilePath);
+                if (_configStamp != default && stamp != _configStamp) { _config.Reload(); Log.LogInfo("Settings reloaded"); }
+                _configStamp = System.IO.File.GetLastWriteTimeUtc(_config.ConfigFilePath);
+            }
+            catch (Exception) { }
+        }
+
         private static void OnUpdate()
         {
+            WatchConfig();
             var kb = Keyboard.current;
             if (kb != null && kb[LobbyKey.Value].wasPressedThisFrame) S.Lobby.Toggle();
             if (kb != null && kb[UpdateKey.Value].wasPressedThisFrame && !UI.TextBox.AnyFocused)

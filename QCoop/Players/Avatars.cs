@@ -76,8 +76,20 @@ namespace QCoop.Players
 
         // ---- sending ----
 
+        private float _builtScale = -1f;
+        private string _builtStyle;
+
         public void Tick(Net.Session session)
         {
+            // Size or style changed in the config: rebuild the figures.
+            if (_builtScale != Plugin.AvatarScale.Value || _builtStyle != Plugin.AvatarStyle.Value)
+            {
+                if (_builtScale >= 0f)
+                    foreach (var r in _remotes.Values)
+                        if (r.Root != null) { Object.Destroy(r.Root); r.Root = null; r.Head = null; r.Animator = null; }
+                _builtScale = Plugin.AvatarScale.Value;
+                _builtStyle = Plugin.AvatarStyle.Value;
+            }
             if (Time.unscaledTime >= _nextSend)
             {
                 _nextSend = Time.unscaledTime + SendInterval;
@@ -214,7 +226,7 @@ namespace QCoop.Players
             model.transform.SetParent(r.Root.transform, false);
             // Pivot is at the feet. Players are drawn bigger than the real creature (AvatarScale), so nobody mistakes a
             // friend for a mandragora to catch.
-            model.transform.localScale *= Mathf.Clamp(Plugin.AvatarScale.Value, 0.5f, 4f);
+            model.transform.localScale *= Mathf.Clamp(Plugin.AvatarScale.Value, 0.5f, 5f);
             model.transform.localPosition = Vector3.zero;
             model.transform.localRotation = Quaternion.identity;
             Object.Destroy(holder);
@@ -231,7 +243,7 @@ namespace QCoop.Players
                 r.Animator.Play("Run", 0, 0f);
             }
             int renderers = model.GetComponentsInChildren<Renderer>(true).Length;
-            r.LabelHeight = ModelHeight * Mathf.Clamp(Plugin.AvatarScale.Value, 0.5f, 4f) + 0.35f;
+            r.LabelHeight = ModelHeight * Mathf.Clamp(Plugin.AvatarScale.Value, 0.5f, 5f) + 0.35f;
             Plugin.Log.LogInfo($"Avatar for {r.Name}: {style} ({renderers} renderers, animator {(r.Animator != null ? "on" : "none")})");
             return true;
         }
